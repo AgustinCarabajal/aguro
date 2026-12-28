@@ -1,0 +1,23 @@
+{
+  "name": "aguro-games",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*",
+    "tools/*"
+  ],
+  "scripts": {
+    "dev:server": "npm -w @aguro/server run dev",
+    "dev:web": "npm -w @aguro/web run dev",
+    "build:tazos": "npm -w @aguro/tools run build:tazos",
+    "test": "vitest run",
+    "typecheck": "tsc -b --noEmit false --pretty false && echo ok",
+    "import:characters": "npm -w @aguro/tools run import:characters --"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0",
+    "@types/node": "^22.0.0"
+  }
+}

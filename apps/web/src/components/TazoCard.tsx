@@ -1,0 +1,22 @@
+import type { Rarity, TazoView } from '@aguro/shared';
+
+const LABEL: Record<Rarity, string> = { common: 'Común', uncommon: 'Poco común', rare: 'Raro', epic: 'Épico', legendary: 'Legendario', mythic: 'Mítico' };
+
+/**
+ * Rareza y cosmético son capas distintas: el aro `.ring` es SIEMPRE el de rareza (mítico = perlado holográfico animado);
+ * el marco comprado (`frame`) se dibuja por fuera como overlay y nunca lo oculta. Además la etiqueta de rango
+ * va como texto, para que la rareza real se lea aunque el marco sea muy vistoso (tarjetas de apuesta).
+ */
+export function TazoCard({ t, frame, size = 112, selected, onClick, badge, count }: { t: TazoView; frame?: string | null; size?: number; selected?: boolean; onClick?: () => void; badge?: string; count?: number }) {
+  return (
+    <button type="button" className={`tazo r-${t.rarity} ${selected ? 'sel' : ''}`} onClick={onClick} disabled={!onClick} title={`${t.name}${t.series ? ' · ' + t.series : ''} · ${LABEL[t.rarity]}`}>
+      <span data-tilt className={`frame ${frame ? 'f-' + frame : ''}`} style={{ width: size, height: size }}>
+        <span className="ring"><img src={t.imageUrl} alt={t.name} width={size} height={size} loading="lazy" draggable={false} /><i className="fx" aria-hidden /></span>
+        {badge && <span className="badge">{badge}</span>}
+        {count != null && count > 1 && <span className="count-badge" title={`Tenés ${count} repetidos`}>×{count}</span>}
+      </span>
+      <span className="tname">{t.name}</span>
+      <span className={`rank-pill r-${t.rarity}`}>{LABEL[t.rarity]}</span>
+    </button>
+  );
+}

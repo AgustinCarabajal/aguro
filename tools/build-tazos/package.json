@@ -1,0 +1,17 @@
+{
+  "name": "@aguro/tools",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:tazos": "tsx build-tazos.ts",
+    "import:characters": "tsx import-characters.ts"
+  },
+  "dependencies": {
+    "sharp": "^0.33.5",
+    "pg": "^8.13.0"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.0"
+  }
+}

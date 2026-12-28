@@ -1,0 +1,15 @@
+{
+  "source": "manifest",
+  "tazos": [
+    { "id": "sample-luffy",  "name": "Monkey D. Luffy", "series": "One Piece",     "rarity": "legendary", "weight": 1 },
+    { "id": "sample-goku",   "name": "Son Goku",        "series": "Dragon Ball",   "rarity": "mythic",    "weight": 1 },
+    { "id": "sample-naruto", "name": "Naruto Uzumaki",  "series": "Naruto",        "rarity": "epic",      "weight": 2 },
+    { "id": "sample-sakura", "name": "Sakura Haruno",   "series": "Naruto",        "rarity": "rare",      "weight": 3 },
+    { "id": "sample-ichigo", "name": "Ichigo Kurosaki", "series": "Bleach",        "rarity": "rare",      "weight": 3 },
+    { "id": "sample-usopp",  "name": "Usopp",           "series": "One Piece",     "rarity": "uncommon",  "weight": 4 },
+    { "id": "sample-krillin","name": "Krillin",         "series": "Dragon Ball",   "rarity": "uncommon",  "weight": 4 },
+    { "id": "sample-konan",  "name": "Konan",           "series": "Naruto",        "rarity": "common",    "weight": 6 },
+    { "id": "sample-yamcha", "name": "Yamcha",          "series": "Dragon Ball",   "rarity": "common",    "weight": 6 },
+    { "id": "sample-brook",  "name": "Brook",           "series": "One Piece",     "rarity": "common",    "weight": 6 }
+  ]
+}

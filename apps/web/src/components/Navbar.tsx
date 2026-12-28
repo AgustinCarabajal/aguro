@@ -1,0 +1,72 @@
+import { useEffect, useState } from 'react';
+import { Link, NavLink } from 'react-router-dom';
+import { useMe } from '../lib/session';
+
+const LINKS = [['/', 'Inicio'], ['/play', 'Jugar'], ['/collection', 'Colección'], ['/store', 'Tienda / Pase']] as const;
+
+const fmt = (ms: number) => { const s = Math.max(0, Math.ceil(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60, p = (n: number) => String(n).padStart(2, '0'); return h ? `${h}:${p(m)}:${p(x)}` : `${p(m)}:${p(x)}`; };
+
+/** Cuenta regresiva al próximo sobre: parte de `nextInMs` (al momento de cargar `me`) y pide `me` de nuevo al llegar a 0. */
+function PackTimer({ nextInMs, packs }: { nextInMs: number | null; packs: number }) {
+  const { refresh } = useMe();
+  const [left, setLeft] = useState<number | null>(nextInMs);
+  useEffect(() => {
+    if (nextInMs == null) return setLeft(null);
+    const end = Date.now() + nextInMs; setLeft(nextInMs);
+    const id = setInterval(() => { const l = end - Date.now(); setLeft(l); if (l <= 0) { clearInterval(id); refresh(); } }, 500);
+    return () => clearInterval(id);
+  }, [nextInMs, packs, refresh]);
+  return left == null ? null : <span className="pack-timer" title="Tiempo hasta tu próximo sobre">⏱ {fmt(left)}</span>;
+}
+
+export function Navbar() {
+  const { me } = useMe();
+  return (
+    <>
+    <header className="nav">
+      <NavLink to="/" className="brand" aria-label="Aguro"><img src="/brand/logo.png" alt="Aguro" /></NavLink>
+      <nav>{LINKS.map(([to, label]) => <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => (isActive ? 'on' : '')}>{label}</NavLink>)}</nav>
+      <div className="nav-user">
+        {me ? <>
+          <Link to="/?open=1" className="nav-packs" title="Abrir sobres">🎴 {me.packs}/{me.cap}{me.legendaryPacks > 0 && <b className="leg"> ✨{me.legendaryPacks}</b>}</Link>
+          <PackTimer nextInMs={me.nextInMs} packs={me.packs} />
+          <span title="Trofeos dorados" className="gold nav-troph">🏆 {me.gold}</span><span title="Trofeos plateados" className="silver nav-troph">🥈 {me.silver}</span>
+          <NavLink to="/profile" className="nav-avatar" title={`Perfil · ${me.name}`} aria-label="Perfil">
+            {me.avatar ? <img src={me.avatar} alt="" /> : <span>{me.name.slice(0, 1).toUpperCase()}</span>}
+          </NavLink>
+        </> : <a className="btn" href="/api/auth/discord">Entrar con Discord</a>}
+        <Link to="/?open=1" className="nav-packbtn" aria-label={`Abrir sobre (${me ? me.packs + me.legendaryPacks : 1})`}>
+          <img src="/brand/booster-closed.png" alt="" draggable={false} />{me && <b className={`badge-n ${me.packs + me.legendaryPacks ? '' : 'zero'}`}>{me.packs + me.legendaryPacks}</b>}
+        </Link>
+      </div>
+    </header>
+    <TabBar />
+    </>
+  );
+}
+
+const I = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round', strokeLinejoin: 'round', width: 24, height: 24, viewBox: '0 0 24 24' } as const;
+const tab = ({ isActive }: { isActive: boolean }) => `tab ${isActive ? 'on' : ''}`;
+
+/** Barra inferior (solo mobile): Inicio · Colección · [Jugar] · Tienda · Perfil. Los sobres viven en el header. */
+function TabBar() {
+  const { me } = useMe();
+  return (
+    <nav className="tabbar" aria-label="Navegación principal">
+      <NavLink to="/" end className={tab}><svg {...I}><path d="M3 11.5 12 4l9 7.5" /><path d="M5.5 10v9.5h13V10" /></svg><span>Inicio</span></NavLink>
+      <NavLink to="/collection" className={tab}><svg {...I}><rect x="4" y="6" width="11" height="14" rx="2" /><path d="M8 3.5h9a2 2 0 0 1 2 2V16" /></svg><span>Colección</span></NavLink>
+      <NavLink to="/play" className={({ isActive }) => `tab tab-main ${isActive ? 'on' : ''}`} aria-label="Jugar">
+        <span className="open-btn"><svg {...I} width={30} height={30}><path d="M6 8h12a3.5 3.5 0 0 1 3.4 4.3l-.9 4a2.2 2.2 0 0 1-3.8.9L15 15.5H9l-1.7 1.7a2.2 2.2 0 0 1-3.8-.9l-.9-4A3.5 3.5 0 0 1 6 8Z" /><path d="M8 10.5v3M6.5 12h3M16 11.2h.01M18 13h.01" /></svg></span>
+        <span>Jugar</span>
+      </NavLink>
+      <NavLink to="/store" className={tab}><svg {...I}><path d="M5 8h14l-1 12H6L5 8Z" /><path d="M9 8V6.5a3 3 0 0 1 6 0V8" /></svg><span>Tienda</span></NavLink>
+      {me ? (
+        <NavLink to="/profile" className={tab} aria-label="Perfil">
+          <span className="tab-avatar">{me.avatar ? <img src={me.avatar} alt="" /> : <i>{me.name.slice(0, 1).toUpperCase()}</i>}</span><span>Perfil</span>
+        </NavLink>
+      ) : (
+        <a className="tab" href="/api/auth/discord"><svg {...I}><circle cx="12" cy="8.5" r="3.8" /><path d="M4.5 20a7.5 7.5 0 0 1 15 0" /></svg><span>Entrar</span></a>
+      )}
+    </nav>
+  );
+}
