@@ -10,6 +10,7 @@ import * as progress from '../services/progress.js';
 import { setTower } from '../services/loadout.js';
 import * as ads from '../services/ads.js';
 import { broadcastBets, notifyPending } from '../realtime.js';
+import { simulate, validateInput } from '../sim/simulate.js';
 
 declare module 'fastify' { interface FastifyRequest { user: any | null } }
 
@@ -18,6 +19,13 @@ export async function apiRoutes(app: FastifyInstance) {
   app.addHook('preHandler', async (req) => { req.user = await auth.userFromToken(req.cookies[auth.SESSION_COOKIE]); });
   const need = (req: { user: any }) => { if (!req.user) throw new HttpError(401, 'login_required', 'Iniciá sesión con Discord'); return req.user.id as string; };
   const uuid = z.string().uuid();
+
+  // Arena local de desarrollo: usa la misma simulación Rapier autoritativa del duelo.
+  app.post('/dev/simulate', async (req) => {
+    if (env.prod) throw new HttpError(404, 'not_found');
+    const body = z.object({ seed: z.number().int().min(0).max(0xffffffff), input: z.object({ x: z.number(), y: z.number(), tilt: z.number(), angle: z.number(), power: z.number() }) }).parse(req.body);
+    return { sim: await simulate(body.seed, validateInput(body.input)) };
+  });
 
   // ── Auth ──
   app.get('/auth/discord', async (_req, reply) => {
@@ -30,6 +38,15 @@ export async function apiRoutes(app: FastifyInstance) {
     if (auth.unsign(req.cookies.aguro_oauth) !== q.state) throw new HttpError(400, 'bad_state');
     const userId = await auth.upsertUser(await auth.discordProfile(q.code));
     reply.setCookie(auth.SESSION_COOKIE, await auth.createSession(userId), auth.sessionCookieOpts).clearCookie('aguro_oauth', { path: '/' });
+    return reply.redirect(env.webOrigin + '/');
+  });
+  app.get('/auth/dev', async (_req, reply) => {
+    if (env.prod || !env.devLoginEnabled) throw new HttpError(404, 'not_found');
+    const { player } = z.object({ player: z.enum(['1', '2']).default('1') }).parse(_req.query);
+    const profile = { discordId: `aguro-local-test-${player}`, username: `Jugador ${player}`, avatar: null };
+    const userId = await auth.upsertUser(profile);
+    await pool.query('UPDATE users SET casual_completed=GREATEST(casual_completed,$2) WHERE id=$1', [userId, 10]);
+    reply.setCookie(auth.SESSION_COOKIE, await auth.createSession(userId), auth.sessionCookieOpts);
     return reply.redirect(env.webOrigin + '/');
   });
   app.post('/auth/logout', async (req, reply) => {
@@ -56,6 +73,7 @@ export async function apiRoutes(app: FastifyInstance) {
     return { demo: false, ...(await packs.openPack(req.user.id, idem, kind, count)) };
   });
   app.post('/packs/main', async (req) => { await packs.setMain(need(req), uuid.parse((req.body as any)?.tazoId)); return { ok: true }; });
+  app.delete('/packs/main', async (req) => { await packs.clearMain(need(req)); return { ok: true }; });
   app.put('/tower', async (req) => setTower(need(req), z.object({ tazoIds: z.array(uuid).max(5) }).parse(req.body).tazoIds));
   app.get('/collection', async (req) => ({ tazos: await progress.collection(need(req)) }));
 

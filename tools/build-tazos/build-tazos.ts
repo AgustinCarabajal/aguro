@@ -92,7 +92,7 @@ async function circular(src: Buffer | null, e: Entry) {
 
 async function main() {
   const source = process.env.SOURCE ?? 'manifest';
-  const entries: Entry[] = source === 'anilist'
+  const entries: Entry[] = process.env.BACK_ONLY === '1' ? [] : source === 'anilist'
     ? await fromAniList(Number(process.env.PAGES ?? 2))
     : JSON.parse(readFileSync(process.env.MANIFEST ?? join(ROOT, 'tools/build-tazos/manifest/sample.json'), 'utf8')).tazos;
   mkdirSync(OUT, { recursive: true });
@@ -105,8 +105,33 @@ async function main() {
     catalog.push({ id: e.id, name: e.name, series: e.series, rarity: e.rarity, weight: e.weight, image: `/tazos/${e.id}.png`, imageRarity: `/tazos/${e.id}.${e.rarity}.png` });
     console.log(`✓ ${e.id} (${e.rarity})`);
   }
-  // dorso genérico del tazo (se ve cuando está boca abajo)
-  await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}"><defs><radialGradient id="b" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#6d28d9"/><stop offset="1" stop-color="#1e1b4b"/></radialGradient></defs><circle cx="256" cy="256" r="256" fill="url(#b)"/><circle cx="256" cy="256" r="200" fill="none" stroke="#fff3" stroke-width="10" stroke-dasharray="26 16"/><text x="50%" y="58%" font-family="Arial Black,Arial" font-size="150" fill="#fff" fill-opacity=".85" text-anchor="middle">A</text></svg>`)).png().toFile(join(OUT, 'back.png'));
+  // Reverso metálico Aguro: moneda plateada con bisel, brillo radial y marca central.
+  const back = `<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="0 0 512 512">
+    <defs>
+      <radialGradient id="face" cx="34%" cy="23%" r="82%"><stop offset="0" stop-color="#fff"/><stop offset=".22" stop-color="#eeeaf4"/><stop offset=".55" stop-color="#aaa5b4"/><stop offset=".78" stop-color="#e4e0ea"/><stop offset="1" stop-color="#777181"/></radialGradient>
+      <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff"/><stop offset=".18" stop-color="#8a8494"/><stop offset=".34" stop-color="#f8f5ff"/><stop offset=".52" stop-color="#827c8a"/><stop offset=".72" stop-color="#eeeaf5"/><stop offset="1" stop-color="#716a7b"/></linearGradient>
+      <linearGradient id="pink" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffb7e8"/><stop offset=".5" stop-color="#dc69ba"/><stop offset="1" stop-color="#a53e92"/></linearGradient>
+      <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur in="SourceAlpha" stdDeviation="4"/><feOffset dy="4"/><feComponentTransfer><feFuncA type="linear" slope=".4"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    </defs>
+    <circle cx="256" cy="256" r="250" fill="#211a30"/>
+    <circle cx="256" cy="256" r="244" fill="url(#rim)" stroke="#fff" stroke-opacity=".9" stroke-width="3"/>
+    <circle cx="256" cy="256" r="228" fill="url(#face)" stroke="#696373" stroke-width="5"/>
+    <circle cx="256" cy="256" r="210" fill="none" stroke="#fff" stroke-opacity=".82" stroke-width="3"/>
+    <circle cx="256" cy="256" r="194" fill="none" stroke="#777181" stroke-opacity=".58" stroke-width="2"/>
+    <circle cx="256" cy="256" r="178" fill="none" stroke="#fff" stroke-opacity=".42" stroke-width="2"/>
+    <path d="M93 180 Q256 66 419 180 M88 326 Q256 444 424 326" fill="none" stroke="#fff" stroke-opacity=".24" stroke-width="5"/>
+    <path d="M115 286 C168 350 337 360 402 268" fill="none" stroke="url(#pink)" stroke-width="18" stroke-linecap="round"/>
+    <path d="M122 299 C190 348 338 342 393 281" fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="3" stroke-linecap="round"/>
+    <text x="256" y="276" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-size="78" font-weight="900" letter-spacing="-5" fill="#faf9fc" stroke="#777181" stroke-width="2" paint-order="stroke" filter="url(#shadow)">aguro</text>
+    <path d="M391 175 L400 193 L420 197 L405 211 L408 231 L391 221 L374 231 L377 211 L362 197 L382 193 Z" fill="#ffd65a" stroke="#a47722" stroke-width="3"/>
+    <circle cx="256" cy="256" r="226" fill="none" stroke="#fff" stroke-opacity=".22" stroke-width="8"/>
+  </svg>`;
+  if (process.env.BACK_ONLY === '1') {
+    writeFileSync(join(OUT, 'back-aguro.svg'), back);
+    console.log(`Dorso Aguro -> ${join(OUT, 'back-aguro.svg')}`);
+    return;
+  }
+  await sharp(Buffer.from(back)).png().toFile(join(OUT, 'back.png'));
   writeFileSync(join(OUT, 'catalog.json'), JSON.stringify(catalog, null, 2));
   const q = (s: string) => s.replace(/'/g, "''");
   writeFileSync(join(ROOT, 'apps/server/db/seed.sql'),

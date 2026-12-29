@@ -65,6 +65,11 @@ console.log(SHARE.map(([r]) => `${r}: ${count(r)}`).join(' · '));
 console.log('top:', rows.slice(0, 5).map((r) => r.name).join(', '));
 if (flag('dry-run')) process.exit(0);
 
+// Igual peso total por serie y rareza: los animes con el doble de personajes no dominan el sobre.
+const bySeriesRarity = new Map<string, number>();
+for (const r of rows) { const k = `${r.series}\0${r.rarity}`; bySeriesRarity.set(k, (bySeriesRarity.get(k) ?? 0) + 1); }
+const weight = (r: (typeof rows)[number]) => Math.max(1, Math.round(1000 / bySeriesRarity.get(`${r.series}\0${r.rarity}`)!));
+
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 const c = await pool.connect();
 try {
@@ -73,14 +78,14 @@ try {
     const b = rows.slice(i, i + 500);
     await c.query(
       `INSERT INTO tazo_defs(id,name,series,rarity,weight,image_url,meta)
-       SELECT id, name, series, rarity::rarity, 1, image, meta::jsonb FROM unnest($1::text[],$2::text[],$3::text[],$4::text[],$5::text[],$6::text[]) AS t(id,name,series,rarity,image,meta)
-       ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, series=EXCLUDED.series, rarity=EXCLUDED.rarity, image_url=EXCLUDED.image_url, meta=EXCLUDED.meta`,
-      [b.map((r) => r.id), b.map((r) => r.name), b.map((r) => r.series), b.map((r) => r.rarity), b.map((r) => r.image), b.map((r) => JSON.stringify(r.meta))]);
+       SELECT id, name, series, rarity::rarity, weight, image, meta::jsonb FROM unnest($1::text[],$2::text[],$3::text[],$4::text[],$5::int[],$6::text[],$7::text[]) AS t(id,name,series,rarity,weight,image,meta)
+       ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, series=EXCLUDED.series, rarity=EXCLUDED.rarity, weight=EXCLUDED.weight, image_url=EXCLUDED.image_url, meta=EXCLUDED.meta`,
+      [b.map((r) => r.id), b.map((r) => r.name), b.map((r) => r.series), b.map((r) => r.rarity), b.map(weight), b.map((r) => r.image), b.map((r) => JSON.stringify(r.meta))]);
   }
   // Los tazos de muestra que ya tienen usuarios adoptan la imagen y la info de su personaje real (siguen retirados de los sobres).
   const key = (n: string) => n.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean).sort().join(' ');
   const byName = new Map(data.sort((a, b) => (b.favorites ?? 0) - (a.favorites ?? 0)).filter((x) => img(x)).map((x) => [key(x.name), x] as const).reverse());
-  const ALIAS: Record<string, string> = { 'son goku': 'goku', 'monkey d. luffy': 'luffy monkey d.', krillin: 'kuririn' };
+  const ALIAS: Record<string, string> = { 'son goku': 'gokuu son', 'monkey d. luffy': 'luffy monkey d.', krillin: 'kuririn' };
   for (const d of (await c.query(`SELECT id, name FROM tazo_defs WHERE id LIKE 'sample-%'`)).rows) {
     const ch = byName.get(key(ALIAS[d.name.toLowerCase()] ?? d.name)); if (!ch) { console.log('sin coincidencia para', d.name); continue; }
     await c.query(`UPDATE tazo_defs SET image_url=$2, series=$3, meta=$4::jsonb, rarity=COALESCE((SELECT rarity FROM tazo_defs WHERE id=$5), rarity) WHERE id=$1`, [d.id, img(ch), series(ch), JSON.stringify({ source: 'anime-character-offline-database', malId: ch.mal_id, url: ch.url, kanji: ch.name_kanji || undefined, favorites: ch.favorites ?? 0, about: text(ch.about) || undefined, appearances: (ch.animeAppearances ?? []).slice(0, 3).map((x) => x.anime.title) }), `mal-${ch.mal_id}`]);

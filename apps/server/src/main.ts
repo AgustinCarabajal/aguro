@@ -22,4 +22,4 @@ await app.register(webhookRoutes, { prefix: '/api' });
 
 await app.listen({ port: env.port, host: '0.0.0.0' });
 attachRealtime(app.server);
-setInterval(() => expireBets().then((n) => { if (n) void broadcastBets(); }).catch(app.log.error), 60_000);
+setInterval(() => expireBets().then((n) => { if (n) void broadcastBets(); }).catch((err) => app.log.error(err)), 60_000);

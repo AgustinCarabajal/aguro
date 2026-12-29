@@ -34,7 +34,13 @@ export function Navbar() {
           <NavLink to="/profile" className="nav-avatar" title={`Perfil · ${me.name}`} aria-label="Perfil">
             {me.avatar ? <img src={me.avatar} alt="" /> : <span>{me.name.slice(0, 1).toUpperCase()}</span>}
           </NavLink>
-        </> : <a className="btn" href="/api/auth/discord">Entrar con Discord</a>}
+        </> : <div className="auth-actions">
+          <a className="btn" href="/api/auth/discord">Entrar con Discord</a>
+          {import.meta.env.DEV && <>
+            <a className="btn alt" href="/api/auth/dev?player=1">Jugador 1</a>
+            <a className="btn alt" href="/api/auth/dev?player=2">Jugador 2</a>
+          </>}
+        </div>}
         <Link to="/?open=1" className="nav-packbtn" aria-label={`Abrir sobre (${me ? me.packs + me.legendaryPacks : 1})`}>
           <img src="/brand/booster-closed.png" alt="" draggable={false} />{me && <b className={`badge-n ${me.packs + me.legendaryPacks ? '' : 'zero'}`}>{me.packs + me.legendaryPacks}</b>}
         </Link>
@@ -52,7 +58,7 @@ const tab = ({ isActive }: { isActive: boolean }) => `tab ${isActive ? 'on' : ''
 function TabBar() {
   const { me } = useMe();
   return (
-    <nav className="tabbar" aria-label="Navegación principal">
+    <nav className={`tabbar${!me && import.meta.env.DEV ? ' auth-tabs' : ''}`} aria-label="Navegación principal">
       <NavLink to="/" end className={tab}><svg {...I}><path d="M3 11.5 12 4l9 7.5" /><path d="M5.5 10v9.5h13V10" /></svg><span>Inicio</span></NavLink>
       <NavLink to="/collection" className={tab}><svg {...I}><rect x="4" y="6" width="11" height="14" rx="2" /><path d="M8 3.5h9a2 2 0 0 1 2 2V16" /></svg><span>Colección</span></NavLink>
       <NavLink to="/play" className={({ isActive }) => `tab tab-main ${isActive ? 'on' : ''}`} aria-label="Jugar">
@@ -65,7 +71,13 @@ function TabBar() {
           <span className="tab-avatar">{me.avatar ? <img src={me.avatar} alt="" /> : <i>{me.name.slice(0, 1).toUpperCase()}</i>}</span><span>Perfil</span>
         </NavLink>
       ) : (
-        <a className="tab" href="/api/auth/discord"><svg {...I}><circle cx="12" cy="8.5" r="3.8" /><path d="M4.5 20a7.5 7.5 0 0 1 15 0" /></svg><span>Entrar</span></a>
+        <>
+          <a className="tab" href="/api/auth/discord"><svg {...I}><path d="M7 7.5c3.3-1.2 6.7-1.2 10 0l1.5 8c-2 1.6-3.5 2.2-5 2.5l-1-1.5h-1l-1 1.5c-1.5-.3-3-1-5-2.5l1.5-8Z" /><path d="M9 12h.01M15 12h.01" /></svg><span>Discord</span></a>
+          {import.meta.env.DEV && <>
+            <a className="tab" href="/api/auth/dev?player=1"><svg {...I}><circle cx="12" cy="8.5" r="3.8" /><path d="M4.5 20a7.5 7.5 0 0 1 15 0" /></svg><span>Jugador 1</span></a>
+            <a className="tab" href="/api/auth/dev?player=2"><svg {...I}><circle cx="12" cy="8.5" r="3.8" /><path d="M4.5 20a7.5 7.5 0 0 1 15 0" /></svg><span>Jugador 2</span></a>
+          </>}
+        </>
       )}
     </nav>
   );

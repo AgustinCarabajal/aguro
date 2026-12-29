@@ -1,18 +1,40 @@
 import Phaser from 'phaser';
-import { INPUT_LIMITS, LAUNCH, THROW, launchPoint, pathImpact, slammerPath, type Keyframe, type SimResult } from '@aguro/shared';
-import { PLATFORM, fromScreenGround, toScreen, VIEW } from './projection';
-import { aimFromPull } from './aim';
+import { launchMotion, freeFlightFrame, towerPose, RELEASE, resultTimeMs, scoreCountAt, APRON, ARENA, DECK, arenaSideLimit, isOnDeck, isOnApron, clampLaunchPose, launchHeightToInput, unprojectArenaAtDepth, perspectiveScale, CFG, COIN, INPUT_LIMITS, LAUNCH, powerProgress, launchPoint, type Keyframe, type ReleasePose, type ThrowInput, type SimResult } from '@aguro/shared';
+import { paintArena, SCENERY, toScreen, VIEW } from './projection';
+import { aimAtPoint } from './aim';
 import type { ArenaApi, ArenaCallbacks, ArenaTextures, ArenaView } from './bridge';
+import { CoinRenderer3D } from './CoinRenderer3D';
 
-const TOWER = 5, R_PX = VIEW.unit * 0.5 * 1.3; // 1.3 = tazos más grandes para que se aprecien en mobile
-const REBUILD_DELAY = 1300;                      // ms mostrando cómo quedó la torre antes de rearmarla
+const TOWER = CFG.match.towerSize, R_PX = VIEW.unit * COIN.radius;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-/** PRUEBA: todos los tazos (lanzado y torre) usan esta imagen. Poné null para volver a las imágenes reales. */
-const TEST_TAZO: string | null = '/arena/test-tazo.png';       // cara de arriba (y tazo lanzado)
-const TEST_BACK = '/arena/test-tazo-back.png';                    // dorso (logo Aguro)
+interface Actor { sprite: Phaser.GameObjects.Image; shadow: Phaser.GameObjects.Image; edge: Phaser.GameObjects.Graphics; rim: Phaser.GameObjects.Graphics; id: string; front: string; rarity: string | null }
+const WOBBLE = {
+  stiffness: 245, damping: 12.2, idlePixels: 3, idlePitch: 0.025, idleRoll: 0.035,
+  idleCenterPixels: 2.5, dragLiftPixels: 2, motionMemoryMs: 80,
+  trackingAt60Hz: 0.65, maxPitch: 0.30, maxRoll: 0.38, depthResponse: 12, rollResponse: 15, aimSensitivity: 0.26,
+} as const;
+// Exact damped spring step for a fixed target during this frame.
+function springStep(position: number, speed: number, target: number, dt: number) {
+  const drag = WOBBLE.damping / 2, frequency = Math.sqrt(WOBBLE.stiffness - drag ** 2);
+  const offset = position - target, decay = Math.exp(-drag * dt);
+  const c = Math.cos(frequency * dt), s = Math.sin(frequency * dt);
+  const wave = (speed + drag * offset) / frequency;
+  return {
+    position: target + decay * (offset * c + wave * s),
+    speed: decay * (speed * c - (drag * wave + frequency * offset) * s),
+  };
+}
 
-interface Actor { sprite: Phaser.GameObjects.Image; shadow: Phaser.GameObjects.Image; edge: Phaser.GameObjects.Image; id: string; cm: number; front: string; rarity: string | null }
+const AIM_STYLE = {
+  responseMs: 32, opacityMs: 65, widthRatio: 1.18, sagRatio: 0.16, gapRatio: 0.14,
+  stroke: 3.3, glow: 8, segments: 22, flowMs: 850, pulseMs: 260,
+  lavender: new Phaser.Display.Color(178, 159, 247),
+  rose: new Phaser.Display.Color(255, 173, 216),
+  gold: new Phaser.Display.Color(255, 222, 145),
+} as const;
+
+const poseZero = (): ReleasePose => ({ lift: 0, pitch: 0, roll: 0 });
 
 /**
  * Escena de render + input. NO decide resultados. React maneja los 2 pasos (ubicar y rotar -> apuntar y lanzar) y le pasa
@@ -21,19 +43,28 @@ interface Actor { sprite: Phaser.GameObjects.Image; shadow: Phaser.GameObjects.I
  */
 export class ArenaScene extends Phaser.Scene implements ArenaApi {
   private actors = new Map<string, Actor>();
+  private coinRenderer?: CoinRenderer3D;
+  private chargeStarted = 0;
+  private guideCharge?: { value: number; alpha: number; updatedAt: number };
   private guide!: Phaser.GameObjects.Graphics;
   private view: ArenaView = { mode: 'idle', pose: { x: 0, y: 0, tilt: 0 }, angle: null };
-  /** Gesto en curso: mover el tazo (se agarró el tazo) o tirar hacia atrás (se apretó en el vacío). */
-  private drag: null | { kind: 'move'; off: { x: number; y: number } } | { kind: 'pull'; ax: number; ay: number; px: number; py: number } = null;
-  private hint?: Phaser.GameObjects.Text;
-  private powerLabel?: Phaser.GameObjects.Text;
-  private trail?: Phaser.GameObjects.Particles.ParticleEmitter;
+  /** Gesto en curso: mover el tazo (se agarró el tazo) o apuntar arrastrando hasta el objetivo (se apretó en el vacío). */
+  private drag: null | { kind: 'move'; off: { x: number; y: number }; px: number; py: number } | { kind: 'pull'; ax: number; ay: number; px: number; py: number } = null;
+  private grip = poseZero();
+  private gripVelocity = poseZero();
+  private lastPointerMotion = 0;
+  private pointerLean = poseZero();
   private tiltVis = 0;
   private slammerUrl: string | null | undefined;
   private muted = false;
-  private rebuildToken = 0;
+  private reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  private reaction?: Animation;
+  private bursts = new Map<number, Phaser.GameObjects.Particles.ParticleEmitter>();
+  private pointerId = -1;
+  private showingResult = false;
   /** Reproducción: `clock` es el tiempo de la simulación (ms); avanza más lento un instante al pegar (hit-stop). */
-  private play: { sim: SimResult; clock: number; resolve: () => void; ev: number; slowMs: number; impacted: boolean } | null = null;
+  private prediction?: { started: number; seconds: number; motion: ReturnType<typeof launchMotion>; lastTime: number };
+  private play: { sim: SimResult; startedAt: number; resolve: () => void; ev: number; provisional: boolean; lead: number; handoffElapsed: number; counted: number; onCount?: (count: number) => void } | null = null;
 
   constructor(private cb: ArenaCallbacks, private tex: ArenaTextures) { super('arena'); }
 
@@ -41,10 +72,9 @@ export class ArenaScene extends Phaser.Scene implements ArenaApi {
   preload() {
     this.load.on('loaderror', () => {});
     this.load.crossOrigin = 'anonymous'; // imágenes remotas (cdn.myanimelist.net): sin CORS el canvas WebGL no las puede usar
-    this.load.image('back', TEST_TAZO ? TEST_BACK : this.tex.back);
-    this.load.image('bg', '/arena/bg.jpg');               // fondo: ocupa todo el canvas
-    this.load.image('platform', '/arena/platform.png');   // plataforma centrada y abajo, la torre va encima
-    if (TEST_TAZO ?? this.tex.tower) this.load.image('front', (TEST_TAZO ?? this.tex.tower)!);
+    this.load.image('back', this.tex.back);
+    this.load.image('bg', SCENERY.url);
+    if (this.tex.tower) this.load.image('front', this.tex.tower);
   }
 
   create() {
@@ -52,11 +82,13 @@ export class ArenaScene extends Phaser.Scene implements ArenaApi {
     this.ensureTexture('front', '#f59e0b', '#b45309', '★');
     this.ensureTexture('slammer', '#38bdf8', '#075985', 'S');
     this.makeSoftTextures();
+    this.prepareBursts();
+    const host = this.game.canvas.parentElement;
+    if (host) this.coinRenderer = new CoinRenderer3D(host, this.textures);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.coinRenderer?.destroy(); this.coinRenderer = undefined; });
+    this.scale.on(Phaser.Scale.Events.RESIZE, () => this.coinRenderer?.resize());
     this.drawArena();
     this.guide = this.add.graphics().setDepth(5000);
-    this.hint = this.add.text(VIEW.w / 2, VIEW.h - 10, '', { fontSize: '11px', color: '#e9e5ff', align: 'center', backgroundColor: '#000000aa', padding: { x: 6, y: 3 } }).setOrigin(0.5, 1).setDepth(7000).setVisible(false);
-    this.powerLabel = this.add.text(0, 0, '', { fontSize: '10px', color: '#fde68a', backgroundColor: '#00000099', padding: { x: 5, y: 1 } }).setOrigin(0.5, 1).setDepth(7000).setVisible(false);
-    this.trail = this.add.particles(0, 0, 'spark', { lifespan: 320, speed: { min: 4, max: 28 }, scale: { start: 1.15, end: 0 }, alpha: { start: 0.9, end: 0 }, tint: [0x7dd3fc, 0xffffff, 0xc4b5fd], emitting: false }).setDepth(5900);
     for (let i = 0; i < TOWER; i++) this.actors.set(`t${i}`, this.makeActor(`t${i}`, 'back'));
     this.actors.set('slammer', this.makeActor('slammer', 'slammer'));
     this.resetBoard();
@@ -82,177 +114,278 @@ export class ArenaScene extends Phaser.Scene implements ArenaApi {
       if (this.textures.exists(key)) return; const g = this.make.graphics({ x: 0, y: 0 }, false); draw(g); g.generateTexture(key, w, h); g.destroy();
     };
     mk('shadow', (g) => { for (let i = 8; i > 0; i--) g.fillStyle(0x000000, 0.07).fillEllipse(32, 20, 8 * i, 4.6 * i); }, 64, 40);
-    mk('edgeDisc', (g) => { g.fillStyle(0xffffff, 1).fillCircle(32, 32, 32); }, 64, 64);
     mk('spark', (g) => { g.fillStyle(0xffffff, 1).fillCircle(4, 4, 4); }, 8, 8);
   }
 
   private drawArena() {
     const { w, h } = VIEW;
-    if (this.textures.exists('bg')) { // "cover" pegado abajo: llena todo el canvas y deja ver las tribunas detrás de la plataforma
-      const bg = this.add.image(w / 2, h, 'bg').setOrigin(0.5, 1).setDepth(-10), s = Math.max(w / bg.width, h / bg.height);
-      bg.setScale(s);
-    } else this.add.rectangle(w / 2, h / 2, w, h, 0x120b2e).setDepth(-10);
-    if (this.textures.exists('platform')) { // centrada y abajo; el ancho = el del canvas
-      this.add.image(w / 2, h, 'platform').setOrigin(0.5, 1).setScale(PLATFORM.scale).setDepth(-9);
-    } else { // respaldo si no están las imágenes
-      const g = this.add.graphics().setDepth(-9);
-      g.fillStyle(0x1d1245, 1).fillEllipse(VIEW.cx, VIEW.cy + 20, w * 0.96, h * 0.4);
-      g.lineStyle(3, 0x7c3aed, 0.55).strokeEllipse(VIEW.cx, VIEW.cy + 20, w * 0.96, h * 0.4);
-    }
+    const texture = this.textures.createCanvas('arena-stage', w, h)!;
+    const art = this.textures.exists('bg') ? this.textures.get('bg').getSourceImage() as HTMLImageElement : null;
+    paintArena(texture.getContext(), art);
+    texture.refresh();
+    this.add.image(0, 0, 'arena-stage').setOrigin(0).setDepth(-10);
   }
 
   private makeActor(id: string, tex: string): Actor {
     const shadow = this.add.image(0, 0, 'shadow').setAlpha(0.55);
-    const sprite = this.add.image(0, 0, tex);
+    const sprite = this.add.image(0, 0, tex).setVisible(false);
     sprite.setDisplaySize(R_PX * 2, R_PX * 2);
-    const edge = this.add.image(0, 0, 'edgeDisc').setTint(0x4a3a6e); // el "canto" del tazo: disco sólido debajo para dar grosor
-    return { sprite, shadow, edge, id, cm: 1, front: 'front', rarity: null };
+    const edge = this.add.graphics(), rim = this.add.graphics();
+    edge.setVisible(false); rim.setVisible(false);
+    return { sprite, shadow, edge, rim, id, front: 'front', rarity: null };
   }
 
-  /** Color del canto del tazo lanzado según su rareza (mítico = perlado holográfico animado). */
   private rarity: string | null = null;
-  private edgeColor(rarity: string | null): number {
-    switch (rarity) {
-      case 'common': return 0xb8bfc9; case 'uncommon': return 0x8ee6ac; case 'rare': return 0x93c0ff;
-      case 'epic': return 0xc9adff; case 'legendary': return 0xffdc82;
-      case 'mythic': { // perlado holográfico: recorre pasteles (rosa, lila, celeste, menta, durazno) con brillo blanco
-        const P = [0xffd6ec, 0xe4d4ff, 0xc4e8ff, 0xffffff, 0xc9f7e6, 0xfff0cf], t = (this.time.now / 700) % P.length, i = Math.floor(t), f = t - i;
-        const a = P[i]!, b = P[(i + 1) % P.length]!, ch = (sh: number) => Math.round(((a >> sh) & 255) * (1 - f) + ((b >> sh) & 255) * f);
-        return (ch(16) << 16) | (ch(8) << 8) | ch(0);
-      }
-      default: return 0x4a3a6e;
-    }
-  }
 
-  /** Cada frame: el canto copia posición, escala y alpha del tazo y asoma debajo (de base) o al costado (de canto): volumen. */
+  /** El canto y el bisel se reconstruyen desde la elipse real de la cara para que nunca se separen ni cambien de escala. */
   private syncEdges() {
     const slam = this.actors.get('slammer'), t = this.tiltVis;
     for (const a of this.actors.values()) {
-      const sp = a.sprite; a.edge.setVisible(sp.visible);
+      const sp = a.sprite; a.edge.setVisible(sp.visible); a.rim.setVisible(sp.visible);
       if (!sp.visible) continue;
-      const k = sp.scaleX / this.baseScale(a), isS = a === slam;
-      const th = R_PX * 0.22 * k, down = th * Math.max(0.3, a.cm), side = th;
-      const ox = isS ? side * t : 0, oy = isS ? down * (1 - t) : down;
-      a.edge.setPosition(sp.x + ox, sp.y + oy).setDisplaySize(sp.displayWidth, sp.displayHeight).setAlpha(sp.alpha).setDepth(sp.depth - 0.5);
-      a.edge.setTint(this.edgeColor(isS ? this.rarity : a.rarity));
+      const isS = a === slam, rx = sp.displayWidth / 2, ry = sp.displayHeight / 2;
+      const thick = clamp(R_PX * 0.18 * sp.scaleX / this.baseScale(a), 2.4, 9);
+      const tx = isS ? thick * t : thick * 0.22, ty = isS ? thick * (1 - t) : thick;
+      const start = isS ? -Math.PI / 2 * t : 0, end = Math.PI - Math.PI / 2 * t;
+      const color = 0xb9b6c2, steps = 32;
+      a.edge.clear().setPosition(sp.x, sp.y).setRotation(sp.rotation).setAlpha(sp.alpha).setDepth(sp.depth - 1);
+      for (let i = 0; i < steps; i++) {
+        const u0 = i / steps, u1 = (i + 1) / steps, a0 = start + (end - start) * u0, a1 = start + (end - start) * u1;
+        const x0 = rx * Math.cos(a0), y0 = ry * Math.sin(a0), x1 = rx * Math.cos(a1), y1 = ry * Math.sin(a1);
+        const light = 0.55 + 0.4 * Math.sin((u0 + u1) * Math.PI / 2);
+        const shade = Phaser.Display.Color.ValueToColor(color).darken(Math.round((1 - light) * 48)).color;
+        a.edge.fillStyle(shade, 1).beginPath().moveTo(x0, y0).lineTo(x1, y1).lineTo(x1 + tx, y1 + ty).lineTo(x0 + tx, y0 + ty).closePath().fillPath();
+      }
+      a.edge.lineStyle(Math.max(1, thick * 0.12), 0xf6f4fa, 0.78).beginPath();
+      for (let i = 0; i <= steps; i++) { const q = start + (end - start) * i / steps, x = rx * Math.cos(q) + tx * 0.84, y = ry * Math.sin(q) + ty * 0.84; i ? a.edge.lineTo(x, y) : a.edge.moveTo(x, y); }
+      a.edge.strokePath();
+      a.rim.clear().setPosition(sp.x, sp.y).setRotation(sp.rotation).setAlpha(sp.alpha).setDepth(sp.depth + 0.5);
+      a.rim.lineStyle(Math.max(1.1, R_PX * 0.027 * sp.scaleX / this.baseScale(a)), 0xf9f7fc, 0.76).strokeEllipse(0, 0, sp.displayWidth * 0.975, sp.displayHeight * 0.975);
+      a.rim.lineStyle(Math.max(0.7, R_PX * 0.012 * sp.scaleX / this.baseScale(a)), 0x777180, 0.58).strokeEllipse(0, 0, sp.displayWidth * 0.91, sp.displayHeight * 0.91);
+      const accent = this.rarityColor(isS ? this.rarity : a.rarity);
+      this.arc(a.rim, rx * 0.945, ry * 0.945, -1.12, -0.18, accent, Math.max(1, R_PX * 0.018), 0.5);
+      this.arc(a.rim, rx * 0.925, ry * 0.925, 2.15, 2.85, 0xe4bcff, Math.max(0.8, R_PX * 0.012), 0.54);
+      this.drawStar(a.rim, rx * 0.77, -ry * 0.58, Math.min(rx, ry) * 0.11);
     }
+  }
+
+  private rarityColor(rarity: string | null): number {
+    return ({ common: 0xb8bfc9, uncommon: 0x8ee6ac, rare: 0x93c0ff, epic: 0xc9adff, legendary: 0xffdc82, mythic: 0xffb7e8 } as Record<string, number>)[rarity ?? ''] ?? 0xffb7e8;
+  }
+
+  private arc(g: Phaser.GameObjects.Graphics, rx: number, ry: number, start: number, end: number, color: number, width: number, alpha: number) {
+    g.lineStyle(width, color, alpha).beginPath();
+    for (let i = 0; i <= 20; i++) { const q = start + (end - start) * i / 20, x = Math.cos(q) * rx, y = Math.sin(q) * ry; i ? g.lineTo(x, y) : g.moveTo(x, y); }
+    g.strokePath();
+  }
+
+  private drawStar(g: Phaser.GameObjects.Graphics, x: number, y: number, r: number) {
+    g.fillStyle(0xffd65a, 0.96).lineStyle(Math.max(0.7, r * 0.12), 0xa47722, 0.72).beginPath();
+    for (let i = 0; i < 8; i++) { const q = -Math.PI / 2 + i * Math.PI / 4, d = i % 2 ? r * 0.42 : r; const px = x + Math.cos(q) * d, py = y + Math.sin(q) * d; i ? g.lineTo(px, py) : g.moveTo(px, py); }
+    g.closePath().fillPath().strokePath();
   }
 
   private baseScale(a: Actor) { return (R_PX * 2) / a.sprite.width; }
 
   /** Pinta un actor en (x,y,z,flip) con la proyección 2.5D. scaleY = cos(flip) alterna dorso/frente. */
-  private place(id: string, k: Pick<Keyframe, 'x' | 'y' | 'z' | 'flip'>) {
+  private place(id: string, k: Pick<Keyframe, 'x' | 'y' | 'z' | 'flip'> & Partial<Pick<Keyframe, 'pitch' | 'roll' | 'qx' | 'qy' | 'qz' | 'qw'>>) {
     const a = this.actors.get(id)!, p = toScreen(k.x, k.y, k.z), g = toScreen(k.x, k.y, 0);
-    const s = this.baseScale(a) * (1 + k.z * VIEW.zScale), cf = Math.cos(k.flip);
-    const cm = Math.max(0.05, Math.abs(cf)), t = id === 'slammer' ? this.tiltVis : 0;
-    a.cm = (1 - t) * cm + t;
-    // de base el giro achata en vertical; de canto (vertical) el disco gira sobre su eje y se angosta en horizontal
-    a.sprite.setPosition(p.x, p.y).setScale(s * (1 - 0.7 * t) * ((1 - t) + t * cm), s * VIEW.discTilt * (1 + 0.9 * t) * a.cm).setDepth(g.y + (k.z > 0 ? 400 : 0));
-    if (id !== 'slammer') { a.sprite.setTexture(cf >= 0 ? 'back' : a.front) }
-    const lift = 1 - Math.min(0.45, k.z * 0.22); // la sombra se achica y aclara con la altura
-    a.shadow.setVisible(!(id === 'slammer' && t > 0.5)).setPosition(g.x, g.y + 4).setDepth(g.y - 1).setDisplaySize(R_PX * 2.2 * lift, R_PX * 1.05 * lift).setAlpha(0.6 * (1 - Math.min(0.7, k.z * 0.35)));
+    const cf = Math.cos(k.flip);
+    // Elegir primero la cara: anverso y reverso pueden tener texturas de distinto tamaño fuente.
+    const texture = id === 'slammer' ? (cf >= 0 ? a.front : 'back') : (cf >= 0 ? 'back' : a.front);
+    if (a.sprite.texture.key !== texture) a.sprite.setTexture(texture);
+    // La altura cambia la posición, nunca el diámetro físico del disco.
+    const s = this.baseScale(a) * perspectiveScale(k.y, k.z);
+    const cm = Math.max(0.05, Math.abs(cf)), pitch = k.pitch ?? 0, roll = k.roll ?? 0, t = id === 'slammer' ? this.tiltVis : 0;
+    const squash = cm;
+    // La inclinación visual sigue el plano de la arena y el giro de la ficha, sin acumular escalas entre fotogramas.
+    a.sprite.setPosition(p.x, p.y).setScale(s * Math.max(0.08, Math.abs(Math.cos(pitch))), s * (VIEW.discTilt + (1 - VIEW.discTilt) * t) * squash).setDepth(g.y + (k.z > 0 ? 400 : 0));
+    a.sprite.setRotation(roll);
+    this.coinRenderer?.setFaces(id, a.front, 'back');
+    const rarity = id === 'slammer' ? this.rarity : a.rarity;
+    this.coinRenderer?.setRarity(id, rarity ? this.rarityColor(rarity) : null, ({ epic: 1, legendary: 2, mythic: 3 } as Record<string, number>)[rarity ?? ''] ?? 0);
+    this.coinRenderer?.place(id, k, id === 'slammer' ? t : 0);
+    a.shadow.setVisible(false); // la sombra real se proyecta en 3D (CoinRenderer3D); este sprite 2D la ensuciaba alrededor de la torre
   }
 
   resetBoard() {
-    this.play = null;
-    for (let i = 0; i < TOWER; i++) { // pila visual: cada tazo un poco más arriba para insinuar altura
-      this.place(`t${i}`, { x: 0, y: 0, z: i * 0.1, flip: 0 });
-      this.actors.get(`t${i}`)!.sprite.setDepth(toScreen(0, 0).y + i);
+    this.play?.resolve();
+    this.play = null; this.prediction = undefined; this.showingResult = false;
+    this.cameras.main.setZoom(1); this.coinRenderer?.setZoom(1);
+    this.coinRenderer?.highlight([]);
+    for (let i = 0; i < TOWER; i++) {
+      this.place(`t${i}`, { ...towerPose(i), flip: 0 });
     }
   }
 
   // ───────── tazo + guías ─────────
   /** El tazo en su punto de lanzamiento (el mío, o la previsualización del rival) y la guía del paso actual. */
   private render() {
-    if (this.play) return;
+    if (this.play || this.prediction || this.showingResult) return;
     const v = this.view, placing = v.mode === 'place', aiming = v.mode === 'aim', active = placing || aiming;
     const lp = launchPoint(v.pose.x, v.pose.y), a = this.actors.get('slammer')!;
     this.tiltVis = v.pose.tilt;
-    this.place('slammer', { x: lp.x, y: lp.y, z: LAUNCH.z, flip: 0 });
+    const release = active ? this.grip : poseZero();
+    const rest = launchMotion(lp.x, lp.y, 0, INPUT_LIMITS.minPower, v.pose.tilt, release, lp.z);
+    this.place('slammer', { ...freeFlightFrame(rest, 0), pitch: release.pitch, roll: release.roll });
     a.sprite.setAlpha(!active && v.angle === null ? 0.8 : 1);
-    this.hint?.setVisible(active).setText(placing ? 'Paso 1 · Arrastrá el tazo para ubicarlo\ny elegí su rotación. Después tocá Siguiente' : 'Paso 2 · Arrastrá hacia atrás para apuntar\ny dar potencia. Soltá para lanzar');
+
     this.game.canvas.style.cursor = this.drag?.kind === 'move' ? 'grabbing' : placing ? 'grab' : aiming ? 'crosshair' : 'default';
 
-    const g = this.guide; g.clear(); this.powerLabel?.setVisible(false);
-    const c = toScreen(lp.x, lp.y);
-    if (placing) { // la zona de lanzamiento es invisible; solo un aro alrededor del tazo para saber que se puede agarrar
-      const moving = this.drag?.kind === 'move';
-      g.lineStyle(2, 0xffe08a, moving ? 0.95 : 0.55).strokeEllipse(c.x, c.y, R_PX * 2.7 * (1 - 0.65 * this.tiltVis), R_PX * 2.7 * (VIEW.tilt + (1.45 - VIEW.tilt) * this.tiltVis));
+    const d = this.drag, aim = d?.kind === 'pull' && aiming ? this.aimAt(d.px, d.py, d.px - d.ax, d.py - d.ay) : null;
+    this.guide.clear();
+    this.drawChargeArc(rest, active && !!d, aim?.power ?? INPUT_LIMITS.minPower);
+  }
+
+  /** Apunta desde el tazo hasta el puntero (px, py); (dx, dy) es el largo del arrastre, que define la potencia. */
+  private aimAt(px: number, py: number, dx: number, dy: number) {
+    const lp = launchPoint(this.view.pose.x, this.view.pose.y), from = toScreen(lp.x, lp.y, lp.z);
+    return aimAtPoint(from, { x: px, y: py }, dx, dy);
+  }
+
+  private drawChargeArc(pose: ReturnType<typeof launchMotion>, held: boolean, power: number) {
+    const now = performance.now(), previous = this.guideCharge;
+    if (!held && !previous) return;
+    const dt = previous ? now - previous.updatedAt : 16;
+    const animate = !this.reducedMotion.matches;
+    const progress = held ? powerProgress(power) : 0;
+    const value = animate ? progress + ((previous?.value ?? 0) - progress) * Math.exp(-dt / AIM_STYLE.responseMs) : progress;
+    const alpha = animate ? Number(held) + ((previous?.alpha ?? 0) - Number(held)) * Math.exp(-dt / AIM_STYLE.opacityMs) : Number(held);
+    if (!held && alpha < 0.015) { this.guideCharge = undefined; return; }
+    this.guideCharge = { value, alpha, updatedAt: now };
+    if (held && progress >= 0.999 && !this.chargeStarted) {
+      this.chargeStarted = now;
+      this.sfx(850, 0.075, 'sine', 0.06);
     }
-    const tw = toScreen(0, 0, THROW.hitMaxZ * 0.4), tr = THROW.hitRadius * VIEW.unit;
-    const d = this.drag, pulling = aiming && d?.kind === 'pull';
-    if (pulling || (!active && v.angle !== null)) g.lineStyle(2, 0xffffff, 0.22).strokeEllipse(tw.x, tw.y, tr * 2, tr * 2 * VIEW.tilt); // zona de impacto de la torre
-    if (d?.kind === 'pull' && aiming) { const aim = aimFromPull(d.px - d.ax, d.py - d.ay); if (aim) this.drawShot(lp, c, aim); }
-    else if (!active && v.angle !== null) this.drawGhostAim(lp, v.angle); // el rival está apuntando: solo la dirección
-  }
-
-  /** Línea de tiro (arco del vuelo hasta el impacto: verde = pega / rojo = no llega) y arco de potencia alrededor del tazo. */
-  private drawShot(lp: { x: number; y: number }, c: { x: number; y: number }, aim: { angle: number; power: number }) {
-    const g = this.guide, path = slammerPath(lp.x, lp.y, aim.angle, aim.power), hit = pathImpact(path);
-    const pts = hit ? path.slice(0, path.indexOf(hit) + 1) : path, col = hit ? 0x4ade80 : 0xf87171;
-    g.lineStyle(2, col, 0.28).beginPath();                       // huella en el suelo
-    pts.forEach((p, i) => { const s = toScreen(p.x, p.y); i ? g.lineTo(s.x, s.y) : g.moveTo(s.x, s.y); });
-    g.strokePath().fillStyle(col, 0.95);
-    pts.forEach((p, i) => { if (i % 2) return; const s = toScreen(p.x, p.y, p.z); g.fillCircle(s.x, s.y, Math.max(1.6, 3.6 - i * 0.05)); }); // arco del vuelo
-    if (hit) { const s = toScreen(hit.x, hit.y, 0.3); g.lineStyle(3, 0xfacc15, 0.95).strokeEllipse(s.x, s.y, 30, 17).fillStyle(0xfacc15, 0.3).fillEllipse(s.x, s.y, 30, 17); }
-    const pw = (aim.power - INPUT_LIMITS.minPower) / (INPUT_LIMITS.maxPower - INPUT_LIMITS.minPower), n = 32;
-    const mix = Phaser.Display.Color.Interpolate.ColorWithColor(new Phaser.Display.Color(80, 220, 120), new Phaser.Display.Color(255, 70, 70), 100, pw * 100);
-    g.lineStyle(5, Phaser.Display.Color.GetColor(mix.r, mix.g, mix.b), 0.95).beginPath();   // arco de potencia alrededor del tazo
-    for (let i = 0; i <= n; i++) { const a = -Math.PI / 2 + (i / n) * Math.PI * 1.8 * Math.max(0.04, pw), px = c.x + Math.cos(a) * (R_PX + 14), py = c.y + Math.sin(a) * (R_PX + 14) * VIEW.tilt; i ? g.lineTo(px, py) : g.moveTo(px, py); }
-    g.strokePath();
-    this.powerLabel?.setText(`Potencia ${Math.round(pw * 100)}%`).setPosition(c.x, Math.max(22, c.y - R_PX - 14)).setVisible(true);
-  }
-
-  private drawGhostAim(lp: { x: number; y: number }, angle: number) {
-    const g = this.guide; g.fillStyle(0xc4b5fd, 0.55);
-    for (let d = 0.8; d < 9; d += 0.55) { const s = toScreen(lp.x + Math.sin(angle) * d, lp.y + Math.cos(angle) * d); g.fillCircle(s.x, s.y, 2.4); }
-  }
-
-  // ───────── input: paso 1 = arrastrar el tazo · paso 2 = arrastrar hacia atrás y soltar ─────────
-  private bindInput() {
-    this.input.mouse?.disableContextMenu();
-    this.game.canvas.style.touchAction = 'none'; // evita scroll/zoom accidental en mobile
-    const mode = () => (this.play ? 'idle' : this.view.mode);
-
-    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
-      const m = mode(); if (m === 'idle') return;
-      if (m === 'place') {
-        const s = this.actors.get('slammer')!.sprite;
-        if (Math.hypot(p.x - s.x, p.y - s.y) <= R_PX * 1.6) this.drag = { kind: 'move', off: { x: s.x - p.x, y: s.y - p.y } }; // hay que agarrar el tazo
-      } else this.drag = { kind: 'pull', ax: p.x, ay: p.y, px: p.x, py: p.y };
-      this.render();
-    });
-    this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
-      const d = this.drag; if (!d) return;
-      if (!p.isDown) { this.drag = null; this.cb.onAim?.(null); this.render(); return; } // se perdió el "soltar" (p.ej. fuera de la ventana)
-      if (d.kind === 'move') {
-        const g = fromScreenGround(p.x + d.off.x, p.y + d.off.y);
-        const x = clamp(g.x / LAUNCH.halfW, -1, 1), y = clamp((g.y - LAUNCH.midY) / LAUNCH.halfH, -1, 1);
-        this.view = { ...this.view, pose: { ...this.view.pose, x, y } }; this.cb.onPlace?.(x, y);
-      } else {
-        d.px = p.x; d.py = p.y; this.cb.onAim?.(aimFromPull(d.px - d.ax, d.py - d.ay)?.angle ?? null);
+    const at = toScreen(pose.x, pose.y, pose.z);
+    const radius = R_PX * perspectiveScale(pose.y, pose.z);
+    const q = pose.rotation;
+    const up = (1 - 2 * (q.x ** 2 + q.z ** 2)) * Math.sqrt(1 - VIEW.tilt ** 2)
+      - 2 * (q.y * q.z + q.x * q.w) * VIEW.tilt;
+    const silhouette = radius * Math.sqrt(Math.max(0, 1 - up ** 2)) + radius * COIN.thickness / (2 * COIN.radius) * Math.abs(up);
+    const half = radius * AIM_STYLE.widthRatio, sag = radius * AIM_STYLE.sagRatio;
+    const y = at.y + silhouette + radius * AIM_STYLE.gapRatio;
+    const xy = (t: number) => ({ x: at.x + (t * 2 - 1) * half, y: y + 4 * t * (1 - t) * sag });
+    const g = this.guide;
+    const trace = (end: number, width: number, color: number, opacity: number) => {
+      if (end <= 0) return;
+      const first = xy(0);
+      const points = Math.max(1, Math.ceil(AIM_STYLE.segments * end));
+      g.lineStyle(width, color, alpha * opacity).beginPath().moveTo(first.x, first.y);
+      for (let i = 1; i <= points; i++) {
+        const p = xy(i / points * end); g.lineTo(p.x, p.y);
       }
+      g.strokePath();
+      const last = xy(end);
+      g.fillStyle(color, alpha * opacity).fillCircle(first.x, first.y, width / 2).fillCircle(last.x, last.y, width / 2);
+    };
+    trace(1, AIM_STYLE.stroke + 1, 0x9d79c4, 0.17);
+    trace(value, AIM_STYLE.glow + value * 3, 0xf5a0dc, 0.10 + value * 0.11);
+    const flow = animate ? now % AIM_STYLE.flowMs / AIM_STYLE.flowMs : -1;
+    for (let i = 0; i < AIM_STYLE.segments; i++) {
+      const start = i / AIM_STYLE.segments, end = Math.min(value, (i + 1) / AIM_STYLE.segments);
+      if (end <= start) break;
+      const a = xy(start), b = xy(end), gold = progress >= 0.999 && start >= 0.8;
+      const c = Phaser.Display.Color.Interpolate.ColorWithColor(AIM_STYLE.lavender, gold ? AIM_STYLE.gold : AIM_STYLE.rose, 1, start);
+      g.lineStyle(AIM_STYLE.stroke, Phaser.Display.Color.GetColor(c.r, c.g, c.b), alpha * 0.85).lineBetween(a.x, a.y, b.x, b.y);
+      const gleam = animate ? 0.35 * Math.exp(-90 * (start - flow) ** 2) : 0;
+      g.lineStyle(1.25, 0xfff8f6, alpha * (0.45 + 0.2 * value + gleam)).lineBetween(a.x, a.y, b.x, b.y);
+    }
+    if (held && animate && this.chargeStarted) {
+      const life = 1 - (now - this.chargeStarted) / AIM_STYLE.pulseMs;
+      if (life > 0) {
+        const star = xy(0.94);
+        trace(value, AIM_STYLE.glow + 8, 0xffd89e, life * 0.19);
+        this.drawStar(g, star.x, star.y, 3 + life * 5);
+      }
+    }
+  }
+
+  private bindInput() {
+    const canvas = this.game.canvas;
+    const point = (event: PointerEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      return { x: (event.clientX - rect.left) * VIEW.w / rect.width, y: (event.clientY - rect.top) * VIEW.h / rect.height };
+    };
+    const down = (event: PointerEvent) => {
+      const { mode, pose } = this.view;
+      if (event.button !== 0 || this.drag || this.play || this.prediction || (mode !== 'aim' && mode !== 'place')) return;
+      const p = point(event);
+      if (mode === 'place') {
+        const s = this.actors.get('slammer')!.sprite;
+        if (Math.hypot(p.x - s.x, p.y - s.y) > R_PX * 1.6) return;
+        const lp = launchPoint(pose.x, pose.y), ground = toScreen(lp.x, lp.y, lp.z);
+        this.drag = { kind: 'move', off: { x: ground.x - p.x, y: ground.y - p.y }, px: p.x, py: p.y };
+      } else this.drag = { kind: 'pull', ax: p.x, ay: p.y, px: p.x, py: p.y };
+      this.pointerId = event.pointerId;
+      canvas.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      this.chargeStarted = 0;
+      this.pointerLean = poseZero();
+      this.lastPointerMotion = performance.now();
       this.render();
-    });
-    const release = () => {
-      const d = this.drag; if (!d) return; this.drag = null;
-      if (d.kind === 'pull') {
-        this.cb.onAim?.(null);
-        const aim = aimFromPull(d.px - d.ax, d.py - d.ay);
-        if (aim) this.cb.onThrow?.(aim.angle, aim.power); // tirón suficiente: lanzar. Si fue muy corto, se cancela sin tirar.
+    };
+    const move = (event: PointerEvent) => {
+      const d = this.drag;
+      if (!d || event.pointerId !== this.pointerId) return;
+      const p = point(event), now = performance.now();
+      const seconds = Math.max(1 / 120, (now - this.lastPointerMotion) / 1000);
+      const sensitivity = d.kind === 'move' ? 1 : WOBBLE.aimSensitivity;
+      const tracking = 1 - (1 - WOBBLE.trackingAt60Hz) ** (seconds * 60);
+      const stageHeight = SCENERY.height * SCENERY.designWidth / SCENERY.width;
+      const roll = sensitivity * clamp(-(p.x - d.px) * WOBBLE.rollResponse / (SCENERY.designWidth * seconds * 60), -WOBBLE.maxRoll, WOBBLE.maxRoll);
+      const pitch = sensitivity * clamp(-(p.y - d.py) * WOBBLE.depthResponse / (stageHeight * seconds * 60), -WOBBLE.maxPitch, WOBBLE.maxPitch);
+      this.pointerLean.roll += (roll - this.pointerLean.roll) * tracking;
+      this.pointerLean.pitch += (pitch - this.pointerLean.pitch) * tracking;
+      this.lastPointerMotion = now;
+      d.px = p.x; d.py = p.y;
+      if (d.kind === 'move') {
+        const pWorld = unprojectArenaAtDepth(p.x + d.off.x, p.y + d.off.y, LAUNCH.depth);
+        const { x, y } = clampLaunchPose(pWorld.x / LAUNCH.halfW, launchHeightToInput(pWorld.z), true);
+        this.view = { ...this.view, pose: { ...this.view.pose, x, y } };
+        this.cb.onPlace?.(x, y);
+      } else this.cb.onAim?.(this.aimAt(d.px, d.py, d.px - d.ax, d.py - d.ay)?.angle ?? null);
+      this.render();
+    };
+    const release = (event: PointerEvent) => {
+      const d = this.drag;
+      if (!d || event.pointerId !== this.pointerId) return;
+      const p = point(event);
+      this.cancelDrag();
+      const aim = d.kind === 'pull' ? this.aimAt(p.x, p.y, p.x - d.ax, p.y - d.ay) : null;
+      if (this.view.mode === 'aim' && !this.play && aim) {
+        const input = { ...this.view.pose, angle: aim.angle, power: aim.power, release: { ...this.grip } };
+        if (this.cb.onThrow?.(input)) this.beginFlight(input);
       }
       this.render();
     };
-    this.input.on('pointerup', release);
-    this.input.on('pointerupoutside', release);
-    this.game.events.on(Phaser.Core.Events.BLUR, () => { if (this.drag) { this.drag = null; this.cb.onAim?.(null); this.render(); } });
+    const cancel = (event?: PointerEvent) => {
+      if (!this.drag || (event && event.pointerId !== this.pointerId)) return;
+      this.cancelDrag(); this.render();
+    };
+    canvas.addEventListener('pointerdown', down);
+    canvas.addEventListener('pointermove', move);
+    canvas.addEventListener('pointerup', release);
+    canvas.addEventListener('pointercancel', cancel);
+    canvas.addEventListener('lostpointercapture', cancel);
+    const blur = () => cancel();
+    window.addEventListener('blur', blur);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.cancelDrag();
+      canvas.removeEventListener('pointerdown', down);
+      canvas.removeEventListener('pointermove', move);
+      canvas.removeEventListener('pointerup', release);
+      canvas.removeEventListener('pointercancel', cancel);
+      canvas.removeEventListener('lostpointercapture', cancel);
+      window.removeEventListener('blur', blur);
+    });
   }
 
   /** Cambia la imagen del tazo (el del tirador de turno). Carga bajo demanda; si falla queda el tazo procedural. */
   setSlammer(url: string | null, rarity: string | null = null) {
     this.rarity = rarity;
     if (this.slammerUrl === url) return; this.slammerUrl = url;
-    const use = (key: string) => { this.actors.get('slammer')!.sprite.setTexture(key); this.render(); };
+    const use = (key: string) => { const a = this.actors.get('slammer')!; a.front = key; a.sprite.setTexture(key); this.render(); };
     if (!url) return use('slammer');
     const key = `sl:${url}`, round = `${key}:c`;
     if (this.textures.exists(round)) return use(round);
@@ -289,72 +422,182 @@ export class ArenaScene extends Phaser.Scene implements ArenaApi {
     this.load.start(); this.render();
   }
 
-  setView(v: ArenaView) { this.view = this.drag?.kind === 'move' ? { ...v, pose: this.view.pose } : v; this.render(); }
+  private beginFlight(input: ThrowInput) {
+    const lp = launchPoint(input.x, input.y);
+    const motion = launchMotion(lp.x, lp.y, input.angle, input.power, input.tilt, input.release, lp.z);
+    // Only predict free flight, up to the first possible side-wall contact.
+    const side = arenaSideLimit(motion.y, motion.z);
+    const room = side - Math.sign(motion.vx) * motion.x - Math.hypot(COIN.radius, COIN.thickness / 2);
+    const freeFlight = Math.min(0.34, motion.flight * 0.65);
+    const seconds = motion.vx ? Math.min(freeFlight, Math.max(0, room / Math.abs(motion.vx))) : freeFlight;
+    this.prediction = { started: performance.now(), motion, seconds, lastTime: 0 };
+    this.guideCharge = undefined;
+    this.guide.clear();
+    this.game.canvas.style.cursor = 'default';
+  }
+
+  setView(v: ArenaView) {
+    if (v.mode !== 'pending') this.prediction = undefined;
+    if (v.mode !== this.view.mode && this.drag) this.cancelDrag();
+    if (v.mode === 'place' && this.view.mode !== 'place') {
+      this.grip = poseZero(); this.gripVelocity = poseZero(); this.pointerLean = poseZero();
+      this.guideCharge = undefined; this.chargeStarted = 0;
+    }
+    this.view = this.drag?.kind === 'move' ? { ...v, pose: this.view.pose } : v; this.render();
+  }
+
+  private cancelDrag() {
+    if (!this.drag) return;
+    this.drag = null;
+    const canvas = this.game.canvas;
+    if (canvas.hasPointerCapture(this.pointerId)) canvas.releasePointerCapture(this.pointerId);
+    this.pointerId = -1;
+    this.cb.onAim?.(null);
+  }
 
 
   // ───────── reproducción autoritativa ─────────
-  playResult(sim: SimResult): Promise<void> {
-    this.rebuildToken++; this.tweens.killTweensOf([...Array(TOWER)].flatMap((_, i) => { const a = this.actors.get(`t${i}`)!; return [a.sprite, a.shadow]; }));
-    this.resetBoard(); this.guide.clear(); this.powerLabel?.setVisible(false); this.hint?.setVisible(false); this.tiltVis = sim.tilt;
+  playResult(sim: SimResult, startedAt = Date.now(), onCount?: (count: number) => void, provisional = false): Promise<void> {
+    this.cancelDrag();
+    const previous = this.play?.provisional && this.play.startedAt === startedAt ? this.play : null;
+    if (!previous) this.coinRenderer?.highlight([]);
+    this.play?.resolve(); this.showingResult = false; this.guide.clear(); this.tiltVis = sim.tilt;
     this.game.canvas.style.cursor = 'default';
     for (let i = 0; i < TOWER; i++) this.actors.get(`t${i}`)!.sprite.setAlpha(1);
     this.actors.get('slammer')!.sprite.setAlpha(1);
-    this.sfx(520, 0.28, 'sine', 0.1); // "zumbido" del tazo al salir
-    return new Promise((resolve) => { this.play = { sim, clock: 0, resolve, ev: 0, slowMs: 0, impacted: false }; });
+    const prediction = this.prediction;
+    const handoffElapsed = previous?.handoffElapsed ?? Math.max(0, Date.now() - startedAt);
+    const predictedMs = prediction ? prediction.lastTime : 0;
+    const lead = previous?.lead ?? Math.max(0, predictedMs - handoffElapsed);
+    this.prediction = undefined;
+    if (!previous) this.sfx(520, 0.28, 'sine', 0.1); // "zumbido" del tazo al salir
+    return new Promise((resolve) => { this.play = { sim, startedAt, resolve, ev: previous?.ev ?? 0, provisional, lead, handoffElapsed, counted: -1, onCount }; });
   }
 
   update(_time?: number, delta = 16) {
+    const prediction = this.prediction;
+    if (prediction) {
+      const t = Math.min(prediction.seconds, (performance.now() - prediction.started) / 1000);
+      const frame = freeFlightFrame(prediction.motion, t);
+      prediction.lastTime = t * 1000;
+      this.place('slammer', frame);
+      this.coinRenderer?.render();
+      return;
+    }
+    if (!this.play) this.updateGrip(Math.min(delta, 50));
     const pl = this.play; if (!pl) return;
-    const dt = Math.min(delta, 50), rate = pl.slowMs > 0 ? 0.22 : 1; // al pegar, cámara lenta un instante (hit-stop)
-    if (pl.slowMs > 0) pl.slowMs -= dt;
-    pl.clock += dt * rate;
-    const t = pl.clock, { sim } = pl, last = sim.durationMs;
+    const { sim } = pl, last = sim.durationMs;
+    // El tramo inicial y el resultado comparten el mismo reloj del servidor.
+    const elapsed = Math.max(0, Date.now() - pl.startedAt);
+    const t = elapsed + Math.max(0, pl.lead - Math.max(0, elapsed - pl.handoffElapsed) * 0.55);
     for (const e of sim.entities) this.place(e.id, sample(e.frames, Math.min(t, last)));
-    if (!pl.impacted) { // estela de partículas mientras el tazo vuela hacia la torre
-      const f = sample(sim.entities[0]!.frames, Math.min(t, last)), s = toScreen(f.x, f.y, f.z);
-      this.trail?.emitParticleAt(s.x, s.y, 2);
+
+    while (pl.ev < sim.events.length && sim.events[pl.ev]!.t <= t) {
+      const event = sim.events[pl.ev++]!;
+      if (t - event.t < 160) this.fx(event);
     }
-    while (pl.ev < sim.events.length && sim.events[pl.ev]!.t <= t) this.fx(sim.events[pl.ev++]!);
-    if (t >= last + 250) {
-      this.play = null; pl.resolve(); // resolve -> React muestra los puntos de la tirada
-      this.render();                  // el tazo vuelve a su punto de lanzamiento
-      const token = ++this.rebuildToken; // tras un instante para ver el resultado, la torre se rearma para el próximo jugador
-      this.time.delayedCall(REBUILD_DELAY, () => { if (token === this.rebuildToken && !this.play) this.rebuildTower(); });
+    if (pl.provisional) { this.coinRenderer?.render(); return; }
+    const count = scoreCountAt(sim, elapsed);
+    if (count > pl.counted) {
+      pl.counted = count;
+      const ids = sim.faceUp.flatMap((up, i) => up ? [`t${i}`] : []).slice(0, count);
+      this.coinRenderer?.highlight(ids);
+      const frame = sim.entities.find(e => e.id === ids.at(-1))?.frames.at(-1);
+      if (frame && elapsed < resultTimeMs(sim)) this.pointFx(frame, count);
+      pl.onCount?.(count);
+      if (count === sim.faceUpCount && count >= 3 && elapsed < resultTimeMs(sim) - 350) this.rewardFx(count);
     }
+    if (elapsed >= resultTimeMs(sim)) {
+      this.play = null;
+      this.showingResult = true;
+      pl.resolve();
+    }
+    this.coinRenderer?.render();
   }
 
-  /** Rearma la torre intacta (fundido de salida, pila nueva, fundido de entrada): mismas chances para el próximo tirador. */
-  private rebuildTower() {
-    const parts = [...Array(TOWER)].flatMap((_, i) => { const a = this.actors.get(`t${i}`)!; return [a.sprite, a.shadow]; });
-    this.tweens.add({
-      targets: parts, alpha: 0, duration: 220, onComplete: () => {
-        if (this.play) return; // ya empezó otra tirada: no pisarla
-        this.resetBoard();
-        for (let i = 0; i < TOWER; i++) this.actors.get(`t${i}`)!.sprite.setAlpha(0);
-        this.tweens.add({ targets: [...Array(TOWER)].map((_, i) => this.actors.get(`t${i}`)!.sprite), alpha: 1, duration: 260 });
-      },
-    });
+  /** Resorte amortiguado en el plano de apuntado, con una pose física al soltar. */
+  private updateGrip(delta: number) {
+    const active = this.view.mode === 'place' || this.view.mode === 'aim';
+    if (active) {
+      const now = performance.now(), t = now / 1000;
+      const drag = this.drag?.kind === 'move';
+      const inertia = this.drag ? Math.exp(-(now - this.lastPointerMotion) / WOBBLE.motionMemoryMs) : 0;
+      const target = this.reducedMotion.matches ? poseZero() : {
+        lift: (WOBBLE.idleCenterPixels + WOBBLE.idlePixels * Math.sin(t * 2.95) + (drag ? WOBBLE.dragLiftPixels : 0)) / VIEW.zLift,
+        pitch: WOBBLE.idlePitch * Math.sin(t * 2.4 + 0.7) + inertia * this.pointerLean.pitch,
+        roll: WOBBLE.idleRoll * Math.sin(t * 2.0) + inertia * this.pointerLean.roll,
+      };
+      const dt = Math.min(delta / 1000, 0.05);
+      for (const axis of ['lift', 'pitch', 'roll'] as const) {
+        const spring = springStep(this.grip[axis], this.gripVelocity[axis], target[axis], dt);
+        this.grip[axis] = clamp(spring.position, -RELEASE[axis], RELEASE[axis]);
+        this.gripVelocity[axis] = spring.position === this.grip[axis] ? spring.speed : 0;
+      }
+      this.render();
+    }
+    this.coinRenderer?.render();
   }
 
   private fx(e: SimResult['events'][number]) {
-    const p = toScreen(e.x, e.y, 0.3);
+    const contact = e.contact ?? e;
+    const p = toScreen(contact.x, contact.y, contact.z ?? 0.3);
     if (e.type === 'impact') {
-      if (this.play) { this.play.impacted = true; this.play.slowMs = 110 + 90 * e.strength; }
-      const ring = this.add.ellipse(p.x, p.y, 24, 14).setStrokeStyle(4, 0xfacc15, 1).setDepth(6000); // onda de choque: se agranda la forma (no la escala) para que el trazo quede fino
-      this.tweens.addCounter({ from: 0, to: 1, duration: 420, ease: 'Cubic.easeOut', onUpdate: (t) => { const k = t.getValue() ?? 0; ring.setSize(24 + k * 230, 14 + k * 138); ring.setAlpha(1 - k); }, onComplete: () => ring.destroy() });
-      this.cameras.main.shake(140 + 160 * e.strength, 0.004 + 0.008 * e.strength);
-      const flash = this.add.rectangle(VIEW.w / 2, VIEW.h / 2, VIEW.w, VIEW.h, 0xffffff, 0.26).setDepth(8000); // destello suave (el de cámara era un fogonazo opaco)
-      this.tweens.add({ targets: flash, alpha: 0, duration: 170, onComplete: () => flash.destroy() });
-      this.burst(p.x, p.y, 22 + Math.round(18 * e.strength), 0xfacc15, 320);
-      this.sfx(110, 0.18, 'sawtooth', 0.35);
-    } else if (e.strength > 0.2) {
-      this.burst(toScreen(e.x, e.y).x, toScreen(e.x, e.y).y, 6, 0xc4b5fd, 140);
-      this.sfx(220 + Math.random() * 60, 0.07, 'triangle', 0.15 * e.strength + 0.05);
+      this.burst(p.x, p.y, 4 + Math.round(9 * e.strength), 0xffdf8b);
+      this.sfx(190 + 100 * e.strength, 0.14, 'triangle', 0.12 + 0.16 * e.strength);
+      this.sfx(1180, 0.1, 'sine', 0.07 * e.strength);
+      if (e.strength > 0.67 && !this.reducedMotion.matches) {
+        this.shake(2.5 * e.strength);
+        if (!this.muted) navigator.vibrate?.(20);
+      }
+    } else if (e.strength > 0.28) {
+      if (e.type === 'clink') this.burst(p.x, p.y, 3, 0xe2cfff);
+      this.sfx(e.type === 'clink' ? 1260 : 460, 0.055, 'triangle', 0.055 * e.strength);
     }
   }
-  private burst(x: number, y: number, n: number, tint: number, speed: number) {
-    const em = this.add.particles(x, y, 'spark', { speed: { min: speed * 0.3, max: speed }, lifespan: 420, scale: { start: 1.1, end: 0 }, tint, emitting: false, gravityY: 260 }).setDepth(6000);
-    em.explode(n); this.time.delayedCall(600, () => em.destroy());
+
+  private pointFx(frame: Keyframe, count: number) {
+    const p = toScreen(frame.x, frame.y, frame.z);
+    const label = this.add.text(p.x, p.y - 32, '+1', {
+      fontSize: '20px', fontStyle: 'bold', color: '#fff1b5', stroke: '#3a204e', strokeThickness: 4,
+    }).setOrigin(0.5).setDepth(7100);
+    this.tweens.add({ targets: label, y: p.y - (this.reducedMotion.matches ? 32 : 49), alpha: 0, duration: 520, onComplete: () => label.destroy() });
+    this.sfx(540 + 105 * count, 0.10, 'sine', 0.13);
+  }
+
+  private rewardFx(count: number) {
+    this.sfx(count === 5 ? 1560 : count === 4 ? 1210 : 870, 0.22, 'triangle', 0.12);
+    if (this.reducedMotion.matches) return;
+    const zoom = count === 5 ? 1.068 : count === 4 ? 1.048 : 1.028;
+    this.reaction?.cancel();
+    this.reaction = this.game.canvas.parentElement?.animate([
+      { transform: 'scale(1)' }, { transform: `scale(${zoom})` },
+      { transform: 'scale(1)' },
+    ], { duration: 470 + count * 45, easing: 'ease-in-out' });
+    if (count === 5) this.game.canvas.parentElement?.animate(
+      [{ filter: 'brightness(1)' }, { filter: 'brightness(1.22)' }, { filter: 'brightness(1)' }], { duration: 230 },
+    );
+  }
+
+  private shake(px: number) {
+    this.reaction?.cancel();
+    this.reaction = this.game.canvas.parentElement?.animate([
+      { transform: 'translateX(0)' }, { transform: `translateX(${px}px)` },
+      { transform: `translateX(${-px * 0.55}px)` }, { transform: 'translateX(0)' },
+    ], { duration: 150 });
+  }
+
+  private prepareBursts() {
+    for (const [tint, speed] of [[0xffdf8b, 250], [0xe2cfff, 85]] as const) {
+      const emitter = this.add.particles(0, 0, 'spark', {
+        speed: { min: speed * 0.3, max: speed }, lifespan: 420,
+        scale: { start: 1.1, end: 0 }, tint, emitting: false, gravityY: 260, maxParticles: 48,
+      }).setDepth(6000);
+      this.bursts.set(tint, emitter);
+    }
+  }
+
+  private burst(x: number, y: number, n: number, tint: number) {
+    this.bursts.get(tint)?.emitParticleAt(x, y, n);
   }
   /** SFX sintetizado con WebAudio (sin assets). Se puede sustituir por this.sound.add('hit'). */
   private sfx(freq: number, dur: number, type: OscillatorType, vol: number) {
@@ -371,12 +614,23 @@ export class ArenaScene extends Phaser.Scene implements ArenaApi {
 }
 
 
-/** Interpolación lineal entre keyframes (30 Hz del servidor -> framerate del cliente). */
+/** Interpolación lineal entre keyframes (60 Hz del servidor -> framerate del cliente). */
 function sample(frames: Keyframe[], t: number): Keyframe {
   let lo = 0, hi = frames.length - 1;
   while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (frames[mid]!.t <= t) lo = mid; else hi = mid; }
   const a = frames[lo]!, b = frames[hi]!;
   if (t <= a.t || b.t === a.t) return a;
   const k = Math.min(1, (t - a.t) / (b.t - a.t));
-  return { t, x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k, flip: a.flip + (b.flip - a.flip) * k };
+  const result: Keyframe = { t, x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k, flip: a.flip + (b.flip - a.flip) * k, pitch: (a.pitch ?? 0) + ((b.pitch ?? 0) - (a.pitch ?? 0)) * k, roll: (a.roll ?? 0) + ((b.roll ?? 0) - (a.roll ?? 0)) * k };
+  if (a.qx !== undefined && a.qy !== undefined && a.qz !== undefined && a.qw !== undefined && b.qx !== undefined && b.qy !== undefined && b.qz !== undefined && b.qw !== undefined) {
+    const qa = [a.qx, a.qy, a.qz, a.qw];
+    const qb = [b.qx, b.qy, b.qz, b.qw];
+    // q and -q encode the same orientation; choose the shorter interpolation arc.
+    const dot = qa.reduce((sum, value, i) => sum + value * qb[i]!, 0);
+    if (dot < 0) for (let i = 0; i < 4; i++) qb[i] = -qb[i]!;
+    const q = qa.map((value, i) => value + (qb[i]! - value) * k);
+    const length = Math.hypot(...q) || 1;
+    result.qx = q[0]! / length; result.qy = q[1]! / length; result.qz = q[2]! / length; result.qw = q[3]! / length;
+  }
+  return result;
 }

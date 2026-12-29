@@ -1,18 +1,24 @@
-/**
- * La plataforma (public/arena/platform.png, 1344x756) va centrada y pegada abajo del canvas, y la torre se apoya en el
- * emblema central de la plataforma (píxel 672,380 de la imagen). De ahí salen el centro de la proyección y la escala.
- */
-const W = 480, H = 640;
-export const PLATFORM = { imgW: 1344, imgH: 756, focusX: 672, focusY: 380, scale: W / 1344 } as const;
+import { ARENA_CAMERA, projectArena } from '@aguro/shared';
 
-/**
- * Proyección 2.5D: plano de suelo (x,y) + altura z -> pantalla. Compartida por escena y guías.
- * `tilt` = achatado del plano de suelo (el de la plataforma, ~0.42); `discTilt` = achatado con el que se dibujan los tazos (más
- * grueso que el suelo para que se lea la ilustración).
- */
-export const VIEW = {
-  w: W, h: H, cx: PLATFORM.focusX * PLATFORM.scale, cy: H - (PLATFORM.imgH - PLATFORM.focusY) * PLATFORM.scale - 0,
-  unit: 58, tilt: 0.42, discTilt: 0.55, zLift: 38, zScale: 0.35,
+export const SCENERY = {
+  url: '/arena/arena-bg.png',
+  width: 941, height: 1672, designWidth: 480, // calibran el balanceo del tazo; no son el tamaño del PNG
+  disc: { x: 541, y: 891, width: 754 },
 } as const;
-export const toScreen = (x: number, y: number, z = 0) => ({ x: VIEW.cx + x * VIEW.unit, y: VIEW.cy + y * VIEW.unit * VIEW.tilt - z * VIEW.zLift });
-export const fromScreenGround = (sx: number, sy: number) => ({ x: (sx - VIEW.cx) / VIEW.unit, y: (sy - VIEW.cy) / (VIEW.unit * VIEW.tilt) });
+export const VIEW = {
+  ...ARENA_CAMERA, discTilt: ARENA_CAMERA.tilt,
+  zLift: ARENA_CAMERA.unit * Math.sqrt(1 - ARENA_CAMERA.tilt ** 2),
+};
+export const toScreen = projectArena;
+
+export function paintArena(ctx: CanvasRenderingContext2D, art: HTMLImageElement | null) {
+  ctx.fillStyle = '#8eacf0';
+  ctx.fillRect(0, 0, VIEW.w, VIEW.h);
+  if (!art) return;
+  // Escala uniforme mínima que cubre todo el canvas dejando el centro del anillo bajo la torre: sin bordes extendidos ni desenfoques.
+  const { x: dx, y: dy } = SCENERY.disc;
+  const scale = Math.max(VIEW.cx / dx, (VIEW.w - VIEW.cx) / (art.width - dx), VIEW.cy / dy, (VIEW.h - VIEW.cy) / (art.height - dy));
+  ctx.filter = 'saturate(1.4) contrast(1.12) brightness(1.02)'; // colores más vivos y con más contraste
+  ctx.drawImage(art, VIEW.cx - dx * scale, VIEW.cy - dy * scale, art.width * scale, art.height * scale);
+  ctx.filter = 'none';
+}
