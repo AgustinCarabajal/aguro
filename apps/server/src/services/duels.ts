@@ -195,7 +195,7 @@ export async function settleDuel(s: Settlement): Promise<boolean> {
 
 export async function duelParticipants(duelId: string) {
   const { rows } = await pool.query(
-    `SELECT d.*, u1.username n1, u2.username n2 FROM duels d JOIN users u1 ON u1.id=d.p1_id JOIN users u2 ON u2.id=d.p2_id WHERE d.id=$1`, [duelId]);
+    `SELECT d.*, u1.username n1, u2.username n2, u1.avatar_url a1, u2.avatar_url a2 FROM duels d JOIN users u1 ON u1.id=d.p1_id JOIN users u2 ON u2.id=d.p2_id WHERE d.id=$1`, [duelId]);
   return rows[0] ?? null;
 }
 export async function tazoById(id: string | null) {

@@ -6,7 +6,6 @@ import { HttpError, pool, tx } from '../db.js';
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 export const SESSION_COOKIE = 'aguro_sid';
 export const sessionCookieOpts = { httpOnly: true, sameSite: 'lax' as const, secure: env.prod, path: '/', maxAge: 30 * 24 * 3600 };
-
 export const sign = (v: string) => `${v}.${createHmac('sha256', env.secret).update(v).digest('base64url')}`;
 export function unsign(s: string | undefined): string | null {
   if (!s) return null;

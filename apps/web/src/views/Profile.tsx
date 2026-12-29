@@ -11,7 +11,7 @@ export default function Profile() {
     <div className="card profile">
       <div className="row">{me.avatar && <img className="avatar" src={me.avatar} alt="" />}<h2>{me.name}</h2></div>
       <p>🏆 Dorados: <b>{me.gold}</b> · 🥈 Plateados: <b>{me.silver}</b> · Casuales completas: <b>{me.casualCompleted}</b></p>
-      {me.legendaryPacks > 0 && <p>✨ Sobres legendarios: <b>{me.legendaryPacks}</b></p>}
+      {me.legendaryPacks > 0 && <p>✨ Sobres premium disponibles: <b>{me.legendaryPacks}</b></p>}
       <p>🎴 Sobres: <b>{me.packs}</b>/{me.cap} {mins != null ? `· próximo en ~${mins} min` : '· al tope'}</p>
       <div className="row wrap"><PackOpener /><button className="btn alt" onClick={async () => { await api('/auth/logout', { method: 'POST', body: {} }); location.href = '/'; }}>Cerrar sesión</button></div>
     </div>

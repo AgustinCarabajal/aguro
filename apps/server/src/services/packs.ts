@@ -49,10 +49,13 @@ export async function openPack(userId: string, idem: string, kind: PackKind = 'n
     if (have < count) throw new HttpError(409, kind === 'legendary' ? 'no_legendary_packs' : 'no_packs', kind === 'legendary' ? 'No tenés sobres legendarios suficientes' : 'No tenés sobres suficientes');
 
     const pool_ = await defs(c), drops: TazoView[] = [];
+    const history = (await c.query(
+      `SELECT DISTINCT d.id, d.rarity, d.weight, d.series FROM tazos t JOIN tazo_defs d ON d.id=t.def_id WHERE t.owner_id=$1`, [userId])).rows as TazoDef[];
     if (kind === 'legendary') await c.query('UPDATE users SET legendary_packs = legendary_packs - $2 WHERE id=$1', [userId, count]);
     else await c.query('UPDATE users SET packs = packs - $2 WHERE id=$1', [userId, count]);
     for (let i = 0; i < count; i++) {
-      const rolled = (kind === 'legendary' ? rollLegendaryPack : rollPack)(pool_, secureRng, CFG.pack.size);
+      const rolled = (kind === 'legendary' ? rollLegendaryPack : rollPack)(pool_, secureRng, CFG.pack.size, history);
+      history.push(...rolled);
       const open = (await c.query('INSERT INTO pack_opens(user_id, idempotency_key, kind) VALUES ($1,$2,$3) RETURNING id', [userId, key(i), kind])).rows[0].id;
       if (kind !== 'legendary') await c.query(`INSERT INTO pack_ledger(user_id, delta, reason, ref) VALUES ($1,-1,'open',$2)`, [userId, key(i)]);
       for (const [slot, d] of rolled.entries()) {
@@ -80,6 +83,10 @@ export async function setMain(userId: string, tazoId: string) {
     await c.query('UPDATE tazos SET is_main=true WHERE id=$1', [tazoId]);
     await c.query('DELETE FROM user_tower WHERE tazo_id=$1', [tazoId]); // el principal no puede ser a la vez parte de la torre
   });
+}
+
+export async function clearMain(userId: string) {
+  await pool.query('UPDATE tazos SET is_main=false WHERE owner_id=$1 AND is_main', [userId]);
 }
 
 /** Demo de invitado: 1 sobre, nada se persiste en inventario. */

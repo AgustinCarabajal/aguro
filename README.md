@@ -14,11 +14,14 @@ tools/build-tazos    Pipeline offline de imágenes circulares 512x512
 npm install
 createdb aguro && psql aguro -c "create role aguro login password 'aguro'"   # o usar DATABASE_URL
 cp .env.example .env
+# Para entrar sin Discord en local, deja DEV_LOGIN_ENABLED=true (solo desarrollo).
 npm -w @aguro/server run migrate && npm run build:tazos
 psql $DATABASE_URL -f apps/server/db/seed.sql -f apps/server/db/seed_store.sql
 npm run dev:server & npm run dev:web          # http://localhost:5173   (sandbox de física: /dev/arena)
 npm test                                       # unit; con TEST_DATABASE_URL=... corre también integración + E2E por sockets
 ```
+
+En desarrollo, **Jugador 1** y **Jugador 2** crean sesiones persistentes independientes sin Discord. Usa Jugador 1 en una ventana normal y Jugador 2 en incógnito para probar PvP. Ambas cuentas empiezan con 3 sobres, un inventario propio y las apuestas habilitadas para desarrollo. En producción las rutas de prueba están deshabilitadas.
 
 ## Capas (regla: las flechas solo van hacia abajo)
 `React (HUD/vistas)` → `bridge (callbacks/ArenaApi)` → `Phaser (render + input)` · `Server (autoridad)` → `shared (dominio)`.

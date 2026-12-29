@@ -23,7 +23,7 @@ type Phase = 'closed' | 'cutting' | 'open';
 type Kind = 'normal' | 'legendary';
 const KINDS: Record<Kind, { art: string; name: string; hint: string }> = {
   normal: { art: 'booster', name: 'Sobre normal', hint: 'Tocá el sobre para abrirlo' },
-  legendary: { art: 'legendary', name: 'Sobre legendario', hint: 'Garantiza un legendario o mítico' },
+  legendary: { art: 'legendary', name: 'Sobre premium', hint: 'Garantiza un legendario o mítico' },
 };
 
 export function PackOpener({ label = 'Abrir sobre' }: { label?: string }) {

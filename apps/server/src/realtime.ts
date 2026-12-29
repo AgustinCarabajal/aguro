@@ -75,12 +75,13 @@ export function attachRealtime(http: HttpServer) {
 
     socket.on('duel:join', async ({ duelId }, ack) => {
       const room = await getRoom(io, duelId);
+      if (!socket.connected) return;
       const side = room?.join(user.id, socket);
       if (!room || side == null) return ack({ ok: false, error: 'room_unavailable' });
       ack({ ok: true, snapshot: await room.snapshot(side) });
     });
-    socket.on('duel:preview', async ({ duelId, preview }) => { (await getRoom(io, duelId))?.onPreview(user.id, preview); });
-    socket.on('duel:throw', async ({ duelId, seq, input }) => { try { await (await getRoom(io, duelId))?.onThrow(user.id, seq, input); } catch (e) { console.error('[duel:throw]', duelId, e); } });
+    socket.on('duel:preview', async ({ duelId, preview, seq }) => { (await getRoom(io, duelId))?.onPreview(user.id, preview, seq, socket); });
+    socket.on('duel:throw', async ({ duelId, seq, input }) => { try { await (await getRoom(io, duelId))?.onThrow(user.id, seq, input, socket); } catch (e) { console.error('[duel:throw]', duelId, e); } });
   });
   return io;
 }

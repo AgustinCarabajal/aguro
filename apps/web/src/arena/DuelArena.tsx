@@ -1,21 +1,26 @@
-import { useEffect, useRef } from 'react';
+import { VIEW } from './projection';
+import { useEffect, useRef, type ReactNode } from 'react';
 import type Phaser from 'phaser';
-import type { SimResult } from '@aguro/shared';
+import type { DuelFlight, SimResult, ThrowInput } from '@aguro/shared';
 import type { ArenaApi, ArenaTextures, ArenaView, TowerItem } from './bridge';
 
 export interface DuelArenaProps {
   view: ArenaView;
+  overlay?: ReactNode;
   /** Imagen del tazo del tirador de turno (el mío o el del rival). */
   slammerUrl: string | null;
   slammerRarity?: string | null;
   tower?: TowerItem[];
   /** Cada resultado nuevo (por `seq`) se reproduce una sola vez. */
-  result: { seq: number; sim: SimResult } | null;
+  flight?: DuelFlight | null;
+  result: { seq: number; sim: SimResult; startedAt?: number } | null;
   textures: Omit<ArenaTextures, 'slammer'>;
   muted?: boolean;
+  celebration?: { count: number; label: string } | null;
   onPlace?(x: number, y: number): void;
   onAim?(angle: number | null): void;
-  onThrow?(angle: number, power: number): void;
+  onThrow?(input: ThrowInput): boolean;
+  onCount?(seq: number, count: number): void;
   onPlaybackEnd?(seq: number): void;
 }
 
@@ -27,7 +32,7 @@ export default function DuelArena(p: DuelArenaProps) {
   const host = useRef<HTMLDivElement>(null);
   const api = useRef<ArenaApi | null>(null);
   const latest = useRef(p); latest.current = p;
-  const played = useRef(-1);
+  const played = useRef(-1), previewed = useRef(-1), previewLength = useRef(0);
 
   useEffect(() => {
     let game: Phaser.Game | undefined, dead = false;
@@ -37,7 +42,7 @@ export default function DuelArena(p: DuelArenaProps) {
       const scene = new ArenaScene(
         {
           onPlace: (x, y) => latest.current.onPlace?.(x, y),
-          onAim: (a) => latest.current.onAim?.(a), onThrow: (a, w) => latest.current.onThrow?.(a, w),
+          onAim: (a) => latest.current.onAim?.(a), onThrow: (input) => latest.current.onThrow?.(input) ?? false,
           onReady: (a) => { api.current = a; sync(); },
         },
         { ...latest.current.textures, slammer: latest.current.slammerUrl },
@@ -57,12 +62,29 @@ export default function DuelArena(p: DuelArenaProps) {
   const sync = () => {
     const a = api.current, c = latest.current; if (!a) return;
     a.setMuted(!!c.muted); a.setSlammer(c.slammerUrl, c.slammerRarity ?? null); a.setTower(c.tower ?? []); a.setView(c.view);
-    if (c.result && c.result.seq !== played.current) {
+    if (!c.result && c.flight && (previewed.current !== c.flight.seq || previewLength.current < c.flight.flight.durationMs)) {
+      previewed.current = c.flight.seq;
+      previewLength.current = c.flight.flight.durationMs;
+      const { flight, startedAt } = c.flight;
+      void a.playResult({ ...flight, faceUp: [], faceUpCount: 0, seed: 0 }, startedAt, undefined, true);
+    }
+    if (!c.result && !c.flight && (played.current >= 0 || previewed.current >= 0)) {
+      a.resetBoard(); a.setView(c.view);
+      played.current = -1; previewed.current = -1; previewLength.current = 0;
+    }
+    if (c.result && c.result.seq > played.current) {
       played.current = c.result.seq; const seq = c.result.seq;
-      void a.playResult(c.result.sim).then(() => { latest.current.onPlaybackEnd?.(seq); a.setView(latest.current.view); });
+      void a.playResult(c.result.sim, c.result.startedAt, count => {
+        if (api.current === a && played.current === seq) latest.current.onCount?.(seq, count);
+      }).then(() => {
+        if (api.current === a && played.current === seq) latest.current.onPlaybackEnd?.(seq);
+      });
     }
   };
-  useEffect(sync, [p.view, p.slammerUrl, p.slammerRarity, JSON.stringify(p.tower), p.result, p.muted]);
+  useEffect(sync, [p.view, p.slammerUrl, p.slammerRarity, JSON.stringify(p.tower), p.flight, p.result, p.muted]);
 
-  return <div ref={host} className="arena-host" style={{ touchAction: 'none' }} aria-label="Arena de duelo" />;
+  return <div ref={host} className="arena-host" style={{ touchAction: 'none', aspectRatio: `${VIEW.w} / ${VIEW.h}`, maxWidth: `calc(var(--arena-height, 68vh) * ${VIEW.w / VIEW.h})` }} aria-label="Arena de duelo">
+    {p.overlay}
+    {p.celebration && <div key={`${p.celebration.count}-${p.celebration.label}`} className={`arena-celebration tier-${p.celebration.count}`} aria-live="polite"><span>{p.celebration.label}</span>{p.celebration.count >= 3 && <small>{p.celebration.count} boca arriba</small>}</div>}
+  </div>;
 }
