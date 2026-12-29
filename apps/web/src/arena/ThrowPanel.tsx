@@ -35,7 +35,7 @@ export interface ThrowPanelProps {
  * Tirada en 2 pasos:
  *  1) Ubicar: arrastrar el tazo dentro de la zona de lanzamiento y elegir su rotación (horizontal = de base / vertical = de canto);
  *     "Siguiente" pasa al paso 2.
- *  2) Apuntar y lanzar: arrastrar el mouse hacia atrás (dirección y potencia) y soltar.
+ *  2) Apuntar y lanzar: arrastrar el mouse hasta el punto a golpear (la dirección va hacia el puntero; el largo del arrastre da la potencia) y soltar.
  * La escena maneja los gestos; acá se guarda la pose (para la previsualización del rival) y se arma el input final.
  */
 export default function ThrowPanel(p: ThrowPanelProps) {

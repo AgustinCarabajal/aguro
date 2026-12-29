@@ -1,12 +1,12 @@
 import { addContainment, DECK_SEGMENTS, combatGroups, incomingGroups } from './containment.js';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { APRON, ARENA, FLIGHT_VOLUME, deckOutline, CFG, COIN, INPUT_LIMITS, RELEASE, THROW, launchPoint, launchMotion, powerProgress, type DuelFlight, type Keyframe, type SimEvent, type SimResult, type ThrowInput } from '@aguro/shared';
+import { APRON, ARENA, FLIGHT_VOLUME, deckOutline, CFG, COIN, INPUT_LIMITS, RELEASE, THROW, launchPoint, launchMotion, powerProgress, towerPose, type DuelFlight, type Keyframe, type SimEvent, type SimResult, type ThrowInput } from '@aguro/shared';
 
 export const SIM = { dt: THROW.dt, keyEvery: 8, maxTicks: 4800, towerSize: CFG.match.towerSize } as const;
 export const TIMEOUT_INPUT: ThrowInput = { x: 0, y: 0, tilt: 0, angle: 0, power: INPUT_LIMITS.minPower };
 const FLIGHT_CHUNKS = [96, 240, 480];
 const CONTACT = {
-  strikerDensity: 1.56, towerLinearDamping: 1.0, towerAngularDamping: 1.48, strikerRestitution: 0.46,
+  strikerDensity: 3.12, towerLinearDamping: 1.0, towerAngularDamping: 1.48, strikerRestitution: 0.46,
   impactLift: 0.83, lateralTransfer: 0.42, spreadCurve: 1.7, maxTransfer: 46, momentumShare: 0.96, armRatio: 0.96,
   chainWindowMs: 200, chainTransfer: 0.43, chainLift: 0.72,
 } as const;
@@ -76,8 +76,11 @@ export async function simulate(seed: number, rawInput: ThrowInput, publishFlight
         .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS | RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS);
       return { id, body, collider: world.createCollider(collider, body), frames: [] };
     };
-    const tower = Array.from({ length: SIM.towerSize }, (_, i) => makeCoin(`t${i}`, RAPIER.RigidBodyDesc.dynamic()
-      .setTranslation(0, COIN.thickness * (i + 0.5), ARENA.cy).setGravityScale(0)));
+    const tower = Array.from({ length: SIM.towerSize }, (_, i) => {
+      const pose = towerPose(i);
+      return makeCoin(`t${i}`, RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(pose.x, pose.z, pose.y).setRotation({ x: pose.qx, y: pose.qy, z: pose.qz, w: pose.qw }).setGravityScale(0));
+    });
     const slam = makeCoin('slammer', RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(motion.x, motion.z, motion.y).setRotation(motion.rotation)
       .setLinvel(motion.vx, motion.vz, motion.vy).setAngvel(motion.angular).setGravityScale(0));

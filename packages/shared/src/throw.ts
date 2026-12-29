@@ -82,8 +82,18 @@ export const LAUNCH = { halfW: 4.18, depth: LAUNCH_SCREEN.depth, z: hoverHeight(
 export const LAUNCH_ORIENTATION = { horizontalDegrees: 74, verticalYawDegrees: 49 } as const;
 export const RELEASE = { lift: 0.16, pitch: 0.34, roll: 0.41 } as const;
 export const COIN_SCALE = 1.65;
-export const COIN = { radius: 0.7605 * COIN_SCALE, thickness: 0.274 * COIN_SCALE, restitution: 0.22, friction: 0.58 } as const;
+export const COIN = { radius: 0.7605 * COIN_SCALE, thickness: 0.137 * COIN_SCALE, restitution: 0.22, friction: 0.58 } as const;
 export const approachHalfWidth = Math.max(COMBAT.rx, LAUNCH.halfW + COIN.radius) + 0.04;
+// Torre ligeramente desordenada: desplazamiento (x, y) y giro (yaw) fijos por moneda, idénticos en servidor y cliente.
+const TOWER_JITTER = [
+  { x: 0.05, y: -0.07, yaw: 0.21 }, { x: -0.08, y: 0.03, yaw: -0.34 }, { x: 0.09, y: 0.06, yaw: 0.12 },
+  { x: -0.04, y: -0.09, yaw: 0.4 }, { x: 0.07, y: -0.02, yaw: -0.18 }, { x: -0.1, y: 0.08, yaw: 0.28 },
+  { x: 0.03, y: 0.1, yaw: -0.42 }, { x: -0.06, y: -0.05, yaw: 0.16 },
+] as const;
+export function towerPose(i: number) {
+  const j = TOWER_JITTER[i % TOWER_JITTER.length]!;
+  return { x: j.x, y: ARENA.cy + j.y, z: COIN.thickness * (i + 0.5), qx: 0, qy: Math.sin(j.yaw / 2), qz: 0, qw: Math.cos(j.yaw / 2) };
+}
 export const towerHeight = CFG.match.towerSize * COIN.thickness;
 export function clampLaunchPose(x: number, y: number, soft = false) {
   const distance = (Math.abs(x) ** LAUNCH.cornerPower + Math.abs(y) ** LAUNCH.cornerPower) ** (1 / LAUNCH.cornerPower);

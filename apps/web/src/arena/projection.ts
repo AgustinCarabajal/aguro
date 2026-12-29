@@ -1,8 +1,8 @@
-import { ARENA_CAMERA, DECK, projectArena } from '@aguro/shared';
+import { ARENA_CAMERA, projectArena } from '@aguro/shared';
 
 export const SCENERY = {
-  url: '/arena/' + encodeURIComponent('Arena pastel con cúpula felina.png'),
-  width: 941, height: 1672, designWidth: 480,
+  url: '/arena/arena-bg.png',
+  width: 941, height: 1672, designWidth: 480, // calibran el balanceo del tazo; no son el tamaño del PNG
   disc: { x: 541, y: 891, width: 754 },
 } as const;
 export const VIEW = {
@@ -15,22 +15,10 @@ export function paintArena(ctx: CanvasRenderingContext2D, art: HTMLImageElement 
   ctx.fillStyle = '#8eacf0';
   ctx.fillRect(0, 0, VIEW.w, VIEW.h);
   if (!art) return;
-  // One uniform scale registers the photographed ring with the existing deck.
-  const scale = 2 * DECK.radiusX / SCENERY.disc.width;
-  const width = art.width * scale, height = art.height * scale;
-  const x = VIEW.cx - SCENERY.disc.x * scale, y = VIEW.cy - SCENERY.disc.y * scale;
-  // Extend only the edge colors into the remaining frame, leaving the artwork intact.
-  const edge = ctx.createLinearGradient(0, 0, 0, VIEW.h);
-  edge.addColorStop(0, '#86a7ee');
-  edge.addColorStop(Math.max(0.01, y / VIEW.h), '#89a9ef');
-  edge.addColorStop(1, '#a6a0c1');
-  ctx.fillStyle = edge;
-  ctx.fillRect(0, 0, VIEW.w, VIEW.h);
-  ctx.save();
-  ctx.filter = 'blur(8px)';
-  ctx.drawImage(art, 0, art.height - 2, art.width, 2, -8, y + height - 14, VIEW.w + 16, VIEW.h - y - height + 28);
-  ctx.drawImage(art, 0, 0, 2, art.height, -12, y, x + 24, height);
-  ctx.drawImage(art, art.width - 2, 0, 2, art.height, x + width - 12, y, VIEW.w - x - width + 24, height);
-  ctx.restore();
-  ctx.drawImage(art, x, y, width, height);
+  // Escala uniforme mínima que cubre todo el canvas dejando el centro del anillo bajo la torre: sin bordes extendidos ni desenfoques.
+  const { x: dx, y: dy } = SCENERY.disc;
+  const scale = Math.max(VIEW.cx / dx, (VIEW.w - VIEW.cx) / (art.width - dx), VIEW.cy / dy, (VIEW.h - VIEW.cy) / (art.height - dy));
+  ctx.filter = 'saturate(1.4) contrast(1.12) brightness(1.02)'; // colores más vivos y con más contraste
+  ctx.drawImage(art, VIEW.cx - dx * scale, VIEW.cy - dy * scale, art.width * scale, art.height * scale);
+  ctx.filter = 'none';
 }

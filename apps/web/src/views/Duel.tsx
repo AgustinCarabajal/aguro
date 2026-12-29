@@ -207,7 +207,7 @@ function Match({ id }: { id: string }) {
       {!opp.connected && <div className="banner warn">Rival desconectado · gana por abandono en {Math.max(0, Math.ceil(((opp.graceUntil ?? 0) - now) / 1000))}s</div>}
       <ThrowPanel canThrow={myTurn} turnId={next} unlockKey={unlockKey} flight={flight} result={result} muted={muted} celebration={celebration} slammerUrl={slammerUrl} slammerRarity={slammerRarity} tower={tower} ghost={ghost}
         overlay={presentation && <Faceoff key={presentation.startedAt} presentation={presentation} clockOffset={offset.current} snapshot={snap} />}
-        textures={{ tower: null, back: '/tazos/back-aguro.svg' }} onThrow={onThrow} onPreview={onPreview} onCount={onCount} onPlaybackEnd={onPlaybackEnd}
+        textures={{ tower: null, back: '/tazos/back-aguro-coin.png' }} onThrow={onThrow} onPreview={onPreview} onCount={onCount} onPlaybackEnd={onPlaybackEnd}
         extra={<button className="btn sm alt" onClick={() => setMuted(!muted)} aria-label="Sonido">{muted ? '🔇' : '🔊'}</button>} />
       {lastPts && <p className="center">Última tirada: <b>{snap.names[lastPts.side]}</b> +{lastPts.points}{lastPts.auto ? ' (timeout)' : ''}</p>}
       {end && !playing && (

@@ -48,7 +48,7 @@ function Toss({ snapshot, winner, elapsed }: { snapshot: DuelSnapshot; winner: 0
   return <div className={`pvp-toss ${revealed ? 'revealed' : ''}`}>
     <div className="pvp-toss-flight" style={style} aria-hidden="true">
       <div className={`pvp-toss-coin winner-${winner}`}>
-        {[0, 1].map(i => <img key={i} src={snapshot.slammers[i]?.imageUrl ?? '/tazos/back-aguro.svg'} alt="" />)}
+        {[0, 1].map(i => <img key={i} src={snapshot.slammers[i]?.imageUrl ?? '/tazos/back-aguro.png'} alt="" />)}
       </div>
     </div>
     {revealed && <div className="pvp-toss-winner" role="status">

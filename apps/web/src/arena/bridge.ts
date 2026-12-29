@@ -3,7 +3,7 @@ import type { SimResult, ThrowInput, ThrowPreview } from '@aguro/shared';
 /** Contrato React <-> Phaser. React no toca objetos de Phaser; Phaser no conoce React. */
 export interface ArenaTextures { slammer: string | null; tower: string | null; back: string }
 /**
- * Qué mostrar. `place` = paso 1 (arrastrar el tazo para ubicarlo), `aim` = paso 2 (arrastrar hacia atrás y soltar para lanzar).
+ * Qué mostrar. `place` = paso 1 (arrastrar el tazo para ubicarlo), `aim` = paso 2 (arrastrar hasta el punto a golpear y soltar para lanzar).
  * `idle` = turno del rival o tirada en vuelo: se ve el tazo del tirador y, si hay, su dirección (`angle`) en vivo.
  * `pose.tilt`: 0 = horizontal (de base), 1 = vertical (de canto).
  */
@@ -21,7 +21,7 @@ export interface ArenaApi {
 }
 export interface ArenaCallbacks {
   onPlace?(x: number, y: number): void;        // arrastró el tazo (normalizado -1..1 dentro de la zona de lanzamiento)
-  onAim?(angle: number | null): void;          // mientras tira hacia atrás (null al terminar), para la previsualización del rival
+  onAim?(angle: number | null): void;          // mientras arrastra (null al terminar), para la previsualización del rival
   onThrow?(input: ThrowInput): boolean; // soltó con tirón suficiente
   onReady?(api: ArenaApi): void;
 }

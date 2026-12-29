@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
-import { launchMotion, freeFlightFrame, RELEASE, resultTimeMs, scoreCountAt, APRON, ARENA, DECK, arenaSideLimit, isOnDeck, isOnApron, clampLaunchPose, launchHeightToInput, unprojectArenaAtDepth, perspectiveScale, CFG, COIN, INPUT_LIMITS, LAUNCH, powerProgress, launchPoint, type Keyframe, type ReleasePose, type ThrowInput, type SimResult } from '@aguro/shared';
+import { launchMotion, freeFlightFrame, towerPose, RELEASE, resultTimeMs, scoreCountAt, APRON, ARENA, DECK, arenaSideLimit, isOnDeck, isOnApron, clampLaunchPose, launchHeightToInput, unprojectArenaAtDepth, perspectiveScale, CFG, COIN, INPUT_LIMITS, LAUNCH, powerProgress, launchPoint, type Keyframe, type ReleasePose, type ThrowInput, type SimResult } from '@aguro/shared';
 import { paintArena, SCENERY, toScreen, VIEW } from './projection';
-import { aimFromPull } from './aim';
+import { aimAtPoint } from './aim';
 import type { ArenaApi, ArenaCallbacks, ArenaTextures, ArenaView } from './bridge';
 import { CoinRenderer3D } from './CoinRenderer3D';
 
@@ -48,13 +48,12 @@ export class ArenaScene extends Phaser.Scene implements ArenaApi {
   private guideCharge?: { value: number; alpha: number; updatedAt: number };
   private guide!: Phaser.GameObjects.Graphics;
   private view: ArenaView = { mode: 'idle', pose: { x: 0, y: 0, tilt: 0 }, angle: null };
-  /** Gesto en curso: mover el tazo (se agarró el tazo) o tirar hacia atrás (se apretó en el vacío). */
+  /** Gesto en curso: mover el tazo (se agarró el tazo) o apuntar arrastrando hasta el objetivo (se apretó en el vacío). */
   private drag: null | { kind: 'move'; off: { x: number; y: number }; px: number; py: number } | { kind: 'pull'; ax: number; ay: number; px: number; py: number } = null;
   private grip = poseZero();
   private gripVelocity = poseZero();
   private lastPointerMotion = 0;
   private pointerLean = poseZero();
-  private hint?: Phaser.GameObjects.Text;
   private tiltVis = 0;
   private slammerUrl: string | null | undefined;
   private muted = false;
@@ -90,7 +89,6 @@ export class ArenaScene extends Phaser.Scene implements ArenaApi {
     this.scale.on(Phaser.Scale.Events.RESIZE, () => this.coinRenderer?.resize());
     this.drawArena();
     this.guide = this.add.graphics().setDepth(5000);
-    this.hint = this.add.text(VIEW.w / 2, VIEW.h - 10, '', { fontSize: '11px', color: '#e9e5ff', align: 'center', backgroundColor: '#000000aa', padding: { x: 6, y: 3 } }).setOrigin(0.5, 1).setDepth(7000).setVisible(false);
     for (let i = 0; i < TOWER; i++) this.actors.set(`t${i}`, this.makeActor(`t${i}`, 'back'));
     this.actors.set('slammer', this.makeActor('slammer', 'slammer'));
     this.resetBoard();
@@ -204,15 +202,10 @@ export class ArenaScene extends Phaser.Scene implements ArenaApi {
     a.sprite.setPosition(p.x, p.y).setScale(s * Math.max(0.08, Math.abs(Math.cos(pitch))), s * (VIEW.discTilt + (1 - VIEW.discTilt) * t) * squash).setDepth(g.y + (k.z > 0 ? 400 : 0));
     a.sprite.setRotation(roll);
     this.coinRenderer?.setFaces(id, a.front, 'back');
+    const rarity = id === 'slammer' ? this.rarity : a.rarity;
+    this.coinRenderer?.setRarity(id, rarity ? this.rarityColor(rarity) : null, ({ epic: 1, legendary: 2, mythic: 3 } as Record<string, number>)[rarity ?? ''] ?? 0);
     this.coinRenderer?.place(id, k, id === 'slammer' ? t : 0);
-    const onDeck = isOnDeck(k.x, k.y);
-    const groundZ = onDeck ? 0 : APRON.z, ground = toScreen(k.x, k.y, groundZ);
-    const gap = Math.max(0, k.z - groundZ - COIN.thickness / 2);
-    const spread = (1 + Math.min(0.6, gap * 0.25)) * perspectiveScale(k.y, groundZ);
-    const deckEdge = Math.hypot((g.x - VIEW.cx) / DECK.radiusX, (g.y - VIEW.cy) / DECK.radiusY);
-    const shadowAlpha = 0.46 / (1 + gap * 1.25) * (onDeck ? clamp((1 - deckEdge) / 0.17, 0, 1) : 0.8);
-    a.shadow.setVisible(k.z >= groundZ && isOnApron(k.x, k.y) && shadowAlpha > 0).setPosition(ground.x, ground.y).setDepth(ground.y - 1)
-      .setDisplaySize(R_PX * 2.1 * spread, R_PX * 2.1 * VIEW.tilt * spread).setAlpha(shadowAlpha);
+    a.shadow.setVisible(false); // la sombra real se proyecta en 3D (CoinRenderer3D); este sprite 2D la ensuciaba alrededor de la torre
   }
 
   resetBoard() {
@@ -221,7 +214,7 @@ export class ArenaScene extends Phaser.Scene implements ArenaApi {
     this.cameras.main.setZoom(1); this.coinRenderer?.setZoom(1);
     this.coinRenderer?.highlight([]);
     for (let i = 0; i < TOWER; i++) {
-      this.place(`t${i}`, { x: 0, y: ARENA.cy, z: COIN.thickness * (i + 0.5), flip: 0 });
+      this.place(`t${i}`, { ...towerPose(i), flip: 0 });
     }
   }
 
@@ -237,12 +230,17 @@ export class ArenaScene extends Phaser.Scene implements ArenaApi {
     this.place('slammer', { ...freeFlightFrame(rest, 0), pitch: release.pitch, roll: release.roll });
     a.sprite.setAlpha(!active && v.angle === null ? 0.8 : 1);
 
-    this.hint?.setVisible(active).setText(placing ? 'Paso 1 · Arrastrá el tazo para ubicarlo\ny elegí su rotación. Después tocá Siguiente' : 'Paso 2 · Arrastrá hacia atrás para apuntar\ny dar potencia. Soltá para lanzar');
     this.game.canvas.style.cursor = this.drag?.kind === 'move' ? 'grabbing' : placing ? 'grab' : aiming ? 'crosshair' : 'default';
 
-    const d = this.drag, aim = d?.kind === 'pull' && aiming ? aimFromPull(d.px - d.ax, d.py - d.ay) : null;
+    const d = this.drag, aim = d?.kind === 'pull' && aiming ? this.aimAt(d.px, d.py, d.px - d.ax, d.py - d.ay) : null;
     this.guide.clear();
     this.drawChargeArc(rest, active && !!d, aim?.power ?? INPUT_LIMITS.minPower);
+  }
+
+  /** Apunta desde el tazo hasta el puntero (px, py); (dx, dy) es el largo del arrastre, que define la potencia. */
+  private aimAt(px: number, py: number, dx: number, dy: number) {
+    const lp = launchPoint(this.view.pose.x, this.view.pose.y), from = toScreen(lp.x, lp.y, lp.z);
+    return aimAtPoint(from, { x: px, y: py }, dx, dy);
   }
 
   private drawChargeArc(pose: ReturnType<typeof launchMotion>, held: boolean, power: number) {
@@ -346,7 +344,7 @@ export class ArenaScene extends Phaser.Scene implements ArenaApi {
         const { x, y } = clampLaunchPose(pWorld.x / LAUNCH.halfW, launchHeightToInput(pWorld.z), true);
         this.view = { ...this.view, pose: { ...this.view.pose, x, y } };
         this.cb.onPlace?.(x, y);
-      } else this.cb.onAim?.(aimFromPull(d.px - d.ax, d.py - d.ay)?.angle ?? null);
+      } else this.cb.onAim?.(this.aimAt(d.px, d.py, d.px - d.ax, d.py - d.ay)?.angle ?? null);
       this.render();
     };
     const release = (event: PointerEvent) => {
@@ -354,7 +352,7 @@ export class ArenaScene extends Phaser.Scene implements ArenaApi {
       if (!d || event.pointerId !== this.pointerId) return;
       const p = point(event);
       this.cancelDrag();
-      const aim = d.kind === 'pull' ? aimFromPull(p.x - d.ax, p.y - d.ay) : null;
+      const aim = d.kind === 'pull' ? this.aimAt(p.x, p.y, p.x - d.ax, p.y - d.ay) : null;
       if (this.view.mode === 'aim' && !this.play && aim) {
         const input = { ...this.view.pose, angle: aim.angle, power: aim.power, release: { ...this.grip } };
         if (this.cb.onThrow?.(input)) this.beginFlight(input);
@@ -434,7 +432,7 @@ export class ArenaScene extends Phaser.Scene implements ArenaApi {
     const seconds = motion.vx ? Math.min(freeFlight, Math.max(0, room / Math.abs(motion.vx))) : freeFlight;
     this.prediction = { started: performance.now(), motion, seconds, lastTime: 0 };
     this.guideCharge = undefined;
-    this.guide.clear(); this.hint?.setVisible(false);
+    this.guide.clear();
     this.game.canvas.style.cursor = 'default';
   }
 
@@ -463,7 +461,7 @@ export class ArenaScene extends Phaser.Scene implements ArenaApi {
     this.cancelDrag();
     const previous = this.play?.provisional && this.play.startedAt === startedAt ? this.play : null;
     if (!previous) this.coinRenderer?.highlight([]);
-    this.play?.resolve(); this.showingResult = false; this.guide.clear(); this.hint?.setVisible(false); this.tiltVis = sim.tilt;
+    this.play?.resolve(); this.showingResult = false; this.guide.clear(); this.tiltVis = sim.tilt;
     this.game.canvas.style.cursor = 'default';
     for (let i = 0; i < TOWER; i++) this.actors.get(`t${i}`)!.sprite.setAlpha(1);
     this.actors.get('slammer')!.sprite.setAlpha(1);
