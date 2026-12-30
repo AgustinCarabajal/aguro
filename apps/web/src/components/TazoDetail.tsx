@@ -8,13 +8,13 @@ const fmt = (n: number) => n.toLocaleString('es-AR');
  * Ficha de un tazo: su personaje, imagen grande y toda la info del dataset. Los legendarios y míticos llevan sunburst giratorio detrás.
  * `actions` son botones opcionales (p. ej. "Usar como principal", "Agregar a la torre"). Se cierra tocando afuera o con Esc.
  */
-export function TazoDetail({ t, onClose, actions, count }: { t: TazoView; onClose: () => void; count?: number; actions?: { label: string; onClick: () => void; disabled?: boolean; alt?: boolean }[] }) {
+export function TazoDetail({ t, onClose, actions, count, pearl = false }: { t: TazoView; onClose: () => void; count?: number; pearl?: boolean; actions?: { label: string; onClick: () => void; disabled?: boolean; alt?: boolean }[] }) {
   useEffect(() => { const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
-  const m = t.meta, sun = t.rarity === 'mythic' ? 'sun-mythic' : t.rarity === 'legendary' ? 'sun-legendary' : null;
+  const m = t.meta, sun = pearl ? null : t.rarity === 'mythic' ? 'sun-mythic' : t.rarity === 'legendary' ? 'sun-legendary' : null;
   return (
     <div className="td-back" onClick={(e) => { e.stopPropagation(); onClose(); }}>
       {sun && <div className={`pack-sun ${sun}`} />}
-      <div className={`td-card r-${t.rarity}`} onClick={(e) => e.stopPropagation()} role="dialog" aria-label={t.name}>
+      <div className={`td-card r-${t.rarity}${pearl ? ' pearl-detail pearl-glass' : ''}`} onClick={(e) => e.stopPropagation()} role="dialog" aria-label={t.name}>
         <button type="button" className="td-x" onClick={onClose} aria-label="Cerrar">×</button>
         <div className="td-img" data-tilt><img src={t.imageUrl} alt={t.name} draggable={false} /><i className="fx" aria-hidden /><i className="tube" aria-hidden /></div>
         <div className="td-body">
@@ -28,8 +28,8 @@ export function TazoDetail({ t, onClose, actions, count }: { t: TazoView; onClos
           </dl>
           {m?.about && <p className="td-about">{m.about}{m.about.length >= 500 ? '…' : ''}</p>}
           <div className="row wrap">
-            {actions?.map((a) => <button key={a.label} type="button" className={`btn ${a.alt ? 'alt' : ''}`} onClick={a.onClick} disabled={a.disabled}>{a.label}</button>)}
-            {m?.url && <a className="btn alt sm" href={m.url} target="_blank" rel="noreferrer">Ver en MyAnimeList</a>}
+            {actions?.map((a) => <button key={a.label} type="button" className={pearl ? `pearl-button pearl-button--compact${a.alt ? '' : ' pearl-button--solid'}` : `btn ${a.alt ? 'alt' : ''}`} onClick={a.onClick} disabled={a.disabled}>{a.label}</button>)}
+            {m?.url && <a className={pearl ? 'pearl-button pearl-button--compact' : 'btn alt sm'} href={m.url} target="_blank" rel="noreferrer">Ver en MyAnimeList</a>}
           </div>
         </div>
       </div>

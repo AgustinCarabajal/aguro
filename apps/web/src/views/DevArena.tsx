@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { SimResult, ThrowInput } from '@aguro/shared';
 import ThrowPanel from '../arena/ThrowPanel';
+import { DEFAULT_TAZO_BACK } from '../arena/bridge';
 // Solo DEV: corre el simulador del server localmente para iterar sobre la física/animación sin backend.
 
 export default function DevArena() {
@@ -22,7 +23,7 @@ export default function DevArena() {
   return (
     <div className="duel">
       {/* ?ghost: simula que es el turno del rival y que está armando su tirada */}
-      <ThrowPanel canThrow={!playing && !q.has('ghost')} result={res} slammerUrl={q.get('img')} slammerRarity={q.get('rarity')} textures={{ tower: null, back: '/tazos/back-aguro-coin.png' }} onThrow={fire}
+      <ThrowPanel canThrow={!playing && !q.has('ghost')} result={res} slammerUrl={q.get('img')} slammerRarity={q.get('rarity')} textures={{ tower: null, back: DEFAULT_TAZO_BACK }} onThrow={fire}
         ghost={q.has('ghost') ? { x: -0.4, y: 0.2, tilt: 0.6, angle: 0.15 } : null} onPlaybackEnd={() => { setRes(null); setPlaying(false); }} />
       <p className="center" id="log">{log}</p>
     </div>

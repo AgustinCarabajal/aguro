@@ -6,6 +6,8 @@ import { getSocket } from '../lib/socket';
 import { useMe } from '../lib/session';
 import { useFetch } from '../lib/useFetch';
 import { TazoCard } from '../components/TazoCard';
+import { PearlIcon } from '../components/PearlIcon';
+import { PearlEmpty, PearlMeter, PearlPageTitle, PearlSectionTitle } from '../components/PearlUI';
 
 type Pending = { duelId: string; deadline: number; opponent: { name: string; trophies: number }; yours: TazoView | null; theirs: TazoView | null };
 type Mine = { tazos: (TazoView & { isMain: boolean; locked: boolean })[] };
@@ -30,45 +32,74 @@ export default function Play() {
   }, [me?.id]);
 
   if (loading) return null;
-  if (!me) return <div className="card"><h2>Jugar</h2><p>PvP, lobbies y apuestas requieren cuenta. Como invitado solo podés abrir 1 sobre demo.</p><a className="btn" href="/api/auth/discord">Entrar con Discord</a></div>;
-
-  const unlocked = me.casualCompleted >= 10;
+  const unlocked = (me?.casualCompleted ?? 0) >= 10;
   const free = mine.data?.tazos.filter((t) => !t.isMain && !t.locked) ?? [];
   const wrap = async (fn: () => Promise<unknown>) => { setMsg(''); try { await fn(); mine.reload(); } catch (e) { setMsg(e instanceof ApiError ? e.message : 'Error'); } };
 
   return (
-    <div className="grid play">
-      <section className="card">
-        <h2>PvP casual</h2>
-        <p>Sin apuesta, ilimitado. Suma 🥈 trofeos plateados. Completadas: <b>{me.casualCompleted}</b>/10 para desbloquear apuestas.</p>
-        <button className="btn big" onClick={() => { const s = getSocket(); queued ? s.emit('casual:leave') : s.emit('casual:queue'); setQueued(!queued); }}>{queued ? 'Buscando rival… (cancelar)' : 'Buscar partida casual'}</button>
-      </section>
-
-      <section className="card">
-        <div className="row between"><h2>Apuestas</h2>
-          <button className="btn" disabled={!unlocked || !free.length} onClick={() => setPicker({ mode: 'post' })} title={unlocked ? '' : 'Necesitás 10 partidas casuales'}>Publicar apuesta</button></div>
-        {!unlocked && <p className="muted">🔒 Desbloqueás las apuestas con 10 partidas casuales completas ({me.casualCompleted}/10).</p>}
-        {msg && <p className="err">{msg}</p>}
-        <div className="bets">
+    <div className="pearl-section-page">
+      <PearlPageTitle title="Jugar"><p>Duelos de tazos 1 vs 1</p></PearlPageTitle>
+      <div className="pearl-game-modes">
+        <section className="pearl-mode pearl-mode--casual pearl-glass" aria-labelledby="pearl-casual-title">
+          <div className="pearl-mode-art" aria-hidden="true"><PearlIcon name="casual" /></div>
+          <div className="pearl-mode-copy">
+            <p className="pearl-mode-medal"><PearlIcon name="medal" /> Trofeos plateados</p>
+            <h2 id="pearl-casual-title">Casual</h2>
+            <p>Jugá sin límite y sin apostar tazos. Cada victoria suma trofeos plateados.</p>
+            {me && <small className="pearl-mode-count"><b className="pearl-value" key={me.casualCompleted}>{me.casualCompleted}</b> partidas completas</small>}
+          </div>
+          {me ? <button className="pearl-button pearl-mode-action" type="button" onClick={() => { const s = getSocket(); queued ? s.emit('casual:leave') : s.emit('casual:queue'); setQueued(!queued); }}>
+            {queued ? 'Buscando rival… (cancelar)' : 'Buscar partida casual'} <PearlIcon name={queued ? 'clock' : 'arrow'} />
+          </button> : <a className="pearl-button pearl-mode-action" href="/api/auth/discord"><PearlIcon name="discord" /> Entrar con Discord</a>}
+        </section>
+        <section className="pearl-mode pearl-mode--bet pearl-glass" aria-labelledby="pearl-bet-title">
+          <div className="pearl-mode-art" aria-hidden="true"><PearlIcon name="bet" /></div>
+          <div className="pearl-mode-copy">
+            <p className="pearl-mode-medal"><PearlIcon name="medal" /> Trofeos dorados</p>
+            <h2 id="pearl-bet-title">Apuestas</h2>
+            <p>Apostá un tazo de la misma rareza. Quien gana se queda con ambos.</p>
+          </div>
+          {me ? <button className="pearl-button pearl-mode-action" type="button" disabled={!unlocked || !free.length} onClick={() => setPicker({ mode: 'post' })}>
+            Publicar apuesta <PearlIcon name={unlocked ? 'arrow' : 'lock'} />
+          </button> : <p className="pearl-mode-note"><PearlIcon name="lock" /> Requiere iniciar sesión</p>}
+        </section>
+      </div>
+      {me ? <>
+        {!unlocked && <section className="pearl-panel pearl-glass pearl-unlock" aria-labelledby="pearl-unlock-title">
+          <PearlSectionTitle id="pearl-unlock-title" icon="lock">Desbloqueá Apuestas</PearlSectionTitle>
+          <div className="pearl-unlock-progress">
+            <p>Completá 10 partidas casuales</p>
+            <PearlMeter label="Partidas casuales para desbloquear apuestas" value={me.casualCompleted} max={10} />
+            <b className="pearl-value" key={me.casualCompleted}>{me.casualCompleted}/10</b>
+          </div>
+        </section>}
+        <section className="pearl-panel pearl-glass pearl-bet-board" aria-labelledby="pearl-bet-board-title">
+          <div className="pearl-section-between">
+            <PearlSectionTitle id="pearl-bet-board-title" icon="bet">Apuestas abiertas</PearlSectionTitle>
+            <span className="pearl-section-stat"><b className="pearl-value" key={bets.length}>{bets.length}</b> disponibles</span>
+          </div>
+          {msg && <p className="pearl-message" role="alert">{msg}</p>}
+          {unlocked && mine.data && !free.length && <p className="pearl-section-note">Para publicar una apuesta necesitás un tazo libre que no sea tu principal.</p>}
+          {bets.length > 0 ? <div className="pearl-bet-grid">
           {bets.map((b) => (
-            <article key={b.id} className="bet">
-              <div className="who">{b.owner.avatar && <img src={b.owner.avatar} alt="" />}<b>{b.owner.name}</b><small>🏆 {b.owner.goldTrophies}</small></div>
-              <TazoCard t={b.tazo} size={96} />
+            <article key={b.id} className="pearl-bet-entry">
+              <div className="pearl-bet-owner"><span className="pearl-rank-avatar">{b.owner.avatar ? <img src={b.owner.avatar} alt="" loading="lazy" /> : b.owner.name.slice(0, 1).toUpperCase()}</span><b>{b.owner.name}</b><small title="Trofeos dorados"><PearlIcon name="medal" /> {b.owner.goldTrophies}</small></div>
+              <TazoCard t={b.tazo} size={96} pearl />
               {b.owner.id === me.id
-                ? <button className="btn alt" onClick={() => wrap(() => api(`/bets/${b.id}`, { method: 'DELETE' }))}>Retirar</button>
-                : <button className="btn" disabled={!unlocked} onClick={() => setPicker({ mode: 'accept', bet: b })}>Aceptar</button>}
+                ? <button className="pearl-button pearl-button--compact" onClick={() => wrap(() => api(`/bets/${b.id}`, { method: 'DELETE' }))}>Retirar</button>
+                : <button className="pearl-button pearl-button--compact pearl-button--solid" disabled={!unlocked} onClick={() => setPicker({ mode: 'accept', bet: b })}>Aceptar</button>}
             </article>
           ))}
-          {!bets.length && <p className="muted">No hay apuestas abiertas.</p>}
-        </div>
-      </section>
+          </div> : <PearlEmpty icon="arena">No hay apuestas abiertas.</PearlEmpty>}
+        </section>
+      </> : <p className="pearl-section-note">Los duelos y las apuestas requieren una cuenta de Discord. Como invitado podés abrir un sobre de prueba en Inicio.</p>}
 
-      {picker && (
-        <div className="modal" onClick={() => setPicker(null)}><div className="modal-card" onClick={(e) => e.stopPropagation()}>
-          <h3>{picker.mode === 'post' ? 'Elegí el tazo a apostar' : `Apostá un tazo ${picker.bet.tazo.rarity} para aceptar`}</h3>
+      {me && picker && (
+        <div className="modal" onClick={() => setPicker(null)}><div className="modal-card pearl-glass pearl-dialog" role="dialog" aria-modal="true" aria-labelledby="pearl-picker-title" onClick={(e) => e.stopPropagation()}>
+          <h3 id="pearl-picker-title">{picker.mode === 'post' ? 'Elegí el tazo a apostar' : 'Elegí un tazo de la misma rareza'}</h3>
           <div className="row wrap center">
             {(picker.mode === 'accept' ? free.filter((t) => t.rarity === picker.bet.tazo.rarity) : free).map((t) => (
-              <TazoCard key={t.id} t={t} onClick={() => wrap(async () => {
+              <TazoCard key={t.id} t={t} pearl onClick={() => wrap(async () => {
                 if (picker.mode === 'post') await api('/bets', { body: { tazoId: t.id } });
                 else await api(`/bets/${picker.bet.id}/accept`, { body: { tazoId: t.id } });
                 setPicker(null);
@@ -76,10 +107,11 @@ export default function Play() {
             ))}
           </div>
           {picker.mode === 'accept' && !free.some((t) => t.rarity === picker.bet.tazo.rarity) && <p className="err">No tenés un tazo libre de ese rango.</p>}
+          <button className="pearl-button pearl-button--compact" type="button" onClick={() => setPicker(null)}>Cerrar</button>
         </div></div>
       )}
 
-      {pending && <PendingModal p={pending} onClose={() => setPending(null)} />}
+      {me && pending && <PendingModal p={pending} onClose={() => setPending(null)} />}
     </div>
   );
 }
@@ -90,16 +122,16 @@ function PendingModal({ p, onClose }: { p: Pending; onClose: () => void }) {
   useEffect(() => { const i = setInterval(() => setLeft(Math.max(0, Math.ceil((p.deadline - Date.now()) / 1000))), 250); return () => clearInterval(i); }, [p.deadline]);
   const s = getSocket();
   return (
-    <div className="modal"><div className="modal-card">
+    <div className="modal"><div className="modal-card pearl-glass pearl-dialog" role="dialog" aria-modal="true" aria-label="Revisión final">
       <h3>Revisión final · {left}s</h3>
-      <p>Rival: <b>{p.opponent.name}</b> · 🏆 {p.opponent.trophies}</p>
+      <p className="pearl-mode-medal">Rival: <b>{p.opponent.name}</b> <PearlIcon name="medal" /> {p.opponent.trophies}</p>
       <div className="row center">
-        {p.yours && <div><small>Tu tazo</small><TazoCard t={p.yours} /></div>}<span className="vs">VS</span>{p.theirs && <div><small>Tazo rival</small><TazoCard t={p.theirs} /></div>}
+        {p.yours && <div><small>Tu tazo</small><TazoCard t={p.yours} pearl /></div>}<span className="vs">VS</span>{p.theirs && <div><small>Tazo rival</small><TazoCard t={p.theirs} pearl /></div>}
       </div>
       <p className="muted">El ganador se queda con ambos tazos.</p>
       <div className="row center">
-        <button className="btn" disabled={sent} onClick={() => { setSent(true); s.emit('duel:confirm', { duelId: p.duelId }); }}>{sent ? 'Esperando al rival…' : 'Confirmar'}</button>
-        <button className="btn alt" onClick={() => { s.emit('duel:decline', { duelId: p.duelId }); onClose(); }}>Rechazar</button>
+        <button className="pearl-button pearl-button--solid" disabled={sent} onClick={() => { setSent(true); s.emit('duel:confirm', { duelId: p.duelId }); }}>{sent ? 'Esperando al rival…' : 'Confirmar'}</button>
+        <button className="pearl-button" onClick={() => { s.emit('duel:decline', { duelId: p.duelId }); onClose(); }}>Rechazar</button>
       </div>
     </div></div>
   );

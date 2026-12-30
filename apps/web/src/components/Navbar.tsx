@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { useMe } from '../lib/session';
+import { PearlIcon, type PearlIconName } from './PearlIcon';
 
 const LINKS = [['/', 'Inicio'], ['/play', 'Jugar'], ['/collection', 'Colección'], ['/store', 'Tienda / Pase']] as const;
 
 const fmt = (ms: number) => { const s = Math.max(0, Math.ceil(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60, p = (n: number) => String(n).padStart(2, '0'); return h ? `${h}:${p(m)}:${p(x)}` : `${p(m)}:${p(x)}`; };
 
 /** Cuenta regresiva al próximo sobre: parte de `nextInMs` (al momento de cargar `me`) y pide `me` de nuevo al llegar a 0. */
-function PackTimer({ nextInMs, packs }: { nextInMs: number | null; packs: number }) {
+function PackTimer({ nextInMs, packs, pearl = false }: { nextInMs: number | null; packs: number; pearl?: boolean }) {
   const { refresh } = useMe();
   const [left, setLeft] = useState<number | null>(nextInMs);
   useEffect(() => {
@@ -16,7 +17,66 @@ function PackTimer({ nextInMs, packs }: { nextInMs: number | null; packs: number
     const id = setInterval(() => { const l = end - Date.now(); setLeft(l); if (l <= 0) { clearInterval(id); refresh(); } }, 500);
     return () => clearInterval(id);
   }, [nextInMs, packs, refresh]);
-  return left == null ? null : <span className="pack-timer" title="Tiempo hasta tu próximo sobre">⏱ {fmt(left)}</span>;
+  if (left == null) return null;
+  if (pearl) return <span className="pearl-resource pearl-resource--clock" title="Tiempo hasta tu próximo sobre"><PearlIcon name="clock" />{fmt(left)}</span>;
+  return <span className="pack-timer" title="Tiempo hasta tu próximo sobre">⏱ {fmt(left)}</span>;
+}
+
+const PEARL_LINKS = [
+  { to: '/', label: 'Inicio', icon: 'orbit' },
+  { to: '/collection', label: 'Colección', icon: 'collection' },
+  { to: '/play', label: 'Jugar', icon: 'arena' },
+  { to: '/store', label: 'Tienda', icon: 'pass' },
+] as const satisfies readonly { to: typeof LINKS[number][0]; label: string; icon: PearlIconName }[];
+
+export function PearlNavbar() {
+  const { me, loading } = useMe();
+  const profile = me && (
+    me.avatar ? <img src={me.avatar} alt="" width="36" height="36" /> : <b>{me.name.slice(0, 1).toUpperCase()}</b>
+  );
+  const mobileLink = ({ isActive }: { isActive: boolean }) => isActive ? 'pearl-dock-link is-current' : 'pearl-dock-link';
+  return (
+    <>
+      <header className="pearl-header pearl-glass">
+        <Link className="pearl-brand" to="/" aria-label="AGURO · Inicio"><img src="/brand/logo.png" alt="AGURO" width="108" height="54" /></Link>
+        <nav className="pearl-top-links" aria-label="Navegación principal">
+          {[PEARL_LINKS[0], PEARL_LINKS[2], PEARL_LINKS[1], PEARL_LINKS[3]].map(({ to, label, icon }) => (
+            <NavLink key={to} to={to} end={to === '/'}><PearlIcon name={icon} />{label}</NavLink>
+          ))}
+        </nav>
+        <div className="pearl-resources">
+          {me ? <>
+            <Link to="/?open=1" className="pearl-resource pearl-resource--packs" aria-label={`Abrir sobres. ${me.packs} de ${me.cap} normales y ${me.legendaryPacks} premium`} title="Abrir sobres">
+              <PearlIcon name="pack" /><b className="pearl-value" key={me.packs}>{me.packs}</b><span className="pearl-resource-cap">/{me.cap}</span>
+              {me.legendaryPacks > 0 && <b className="pearl-resource-rare"><PearlIcon name="spark" /><span key={me.legendaryPacks} className="pearl-value">{me.legendaryPacks}</span></b>}
+            </Link>
+            <PackTimer nextInMs={me.nextInMs} packs={me.packs} pearl />
+            <span className="pearl-resource pearl-resource--gold" title="Trofeos dorados"><PearlIcon name="medal" /><b className="pearl-value" key={me.gold}>{me.gold}</b></span>
+            <span className="pearl-resource pearl-resource--silver" title="Trofeos plateados"><PearlIcon name="medal" /><b className="pearl-value" key={me.silver}>{me.silver}</b></span>
+            <Link to="/profile" className="pearl-profile" aria-label="Perfil" title={me.name}>{profile}</Link>
+          </> : <>
+            <Link to="/?open=1" className="pearl-resource pearl-resource--packs" aria-label="Abrir sobre de prueba" title="Sobre de prueba"><PearlIcon name="pack" /><b>1</b></Link>
+            {!loading && <a href="/api/auth/discord" className="pearl-resource pearl-login"><PearlIcon name="discord" /><span>Entrar<span className="pearl-login-full"> con Discord</span></span></a>}
+            {!loading && import.meta.env.DEV && <details className="pearl-dev">
+              <summary className="pearl-resource"><PearlIcon name="profile" /><span>Dev</span></summary>
+              <div className="pearl-glass"><a href="/api/auth/dev?player=1">Jugador 1</a><a href="/api/auth/dev?player=2">Jugador 2</a></div>
+            </details>}
+          </>}
+        </div>
+      </header>
+      <nav className="pearl-dock pearl-glass" aria-label="Navegación principal">
+        {PEARL_LINKS.map(({ to, label, icon }) => (
+          <NavLink key={to} to={to} end={to === '/'} className={mobileLink}>
+            <span className={to === '/play' ? 'pearl-dock-orb' : undefined}><PearlIcon name={icon} /></span>
+            <span>{label}</span>
+          </NavLink>
+        ))}
+        {me
+          ? <NavLink className={mobileLink} to="/profile"><span className="pearl-dock-avatar">{profile}</span><span>Perfil</span></NavLink>
+          : <a className="pearl-dock-link" href="/api/auth/discord"><span><PearlIcon name="discord" /></span><span>Discord</span></a>}
+      </nav>
+    </>
+  );
 }
 
 export function Navbar() {
