@@ -74,7 +74,7 @@ export function PackOpener({ label = 'Abrir sobre', presentation = 'default' }: 
   useEffect(() => { if (!modal || !wheel) return; const k = (e: KeyboardEvent) => { if (e.key === 'ArrowLeft') turn(-1); if (e.key === 'ArrowRight') turn(1); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); });
   return (
     <div className={presentation === 'pearl' ? 'pearl-pack-launcher' : 'opener'}>
-      {presentation === 'default' && <span data-tilt className="tilt-pack"><img className="pack-img" src={`/brand/${me && !me.packs && me.legendaryPacks ? 'legendary-closed' : 'booster'}.png`} alt="Booster Pack" draggable={false} /></span>}
+      {presentation === 'default' && <span data-tilt className="tilt-pack"><img className="pack-img" src={`/brand/${me && !me.packs && me.legendaryPacks ? 'legendary-closed' : 'booster'}.webp`} alt="Booster Pack" draggable={false} /></span>}
       {presentation === 'pearl' ? (
         <button type="button" className="pearl-button pearl-button--solid" onClick={show} disabled={!!me && left < 1}>
           <PearlIcon name="spark" />
@@ -114,7 +114,7 @@ export function PackOpener({ label = 'Abrir sobre', presentation = 'default' }: 
                         style={{ transform: `translateX(${(Math.sin(a) * R * 100).toFixed(1)}%) translateY(${((1 - depth) * -9).toFixed(1)}%) scale(${(0.55 + 0.45 * depth).toFixed(3)}) rotateY(${(-d * step * 0.55).toFixed(1)}deg)`, zIndex: Math.round(depth * 10), opacity: 0.45 + 0.55 * depth, filter: sel ? undefined : 'brightness(.6) saturate(.8)' }}>
                         <span data-tilt={sel ? '' : undefined} className="tilt-pack pack-hit">
                           <button type="button" className="pack-click wheel-btn" onClick={sel ? tear : () => setKind(k)} aria-label={KINDS[k].name}>
-                            <img src={`/brand/${KINDS[k].art}-closed.png`} alt={KINDS[k].name} draggable={false} />
+                            <img src={`/brand/${KINDS[k].art}-closed.webp`} alt={KINDS[k].name} draggable={false} />
                           </button>
                         </span>
                       </div>
@@ -124,9 +124,9 @@ export function PackOpener({ label = 'Abrir sobre', presentation = 'default' }: 
               )}
               <span data-tilt={phase === 'closed' ? '' : undefined} className="tilt-pack pack-hit">
                 <button type="button" className="pack-click" onClick={tear} disabled={phase !== 'closed'} aria-label="Abrir sobre">
-                  <img className="pk-open" src={`/brand/${art}-open.png`} alt="" draggable={false} />
-                  <img className="pk-closed" src={`/brand/${art}-closed.png`} alt="Sobre" draggable={false} />
-                  <img className="pk-strip" src={`/brand/${art}-closed.png`} alt="" draggable={false} />
+                  <img className="pk-open" src={`/brand/${art}-open.webp`} alt="" draggable={false} />
+                  <img className="pk-closed" src={`/brand/${art}-closed.webp`} alt="Sobre" draggable={false} />
+                  <img className="pk-strip" src={`/brand/${art}-closed.webp`} alt="" draggable={false} />
                   <i className="pk-cut" />
                 </button>
               </span>

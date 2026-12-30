@@ -2,12 +2,13 @@ import { lazy, Suspense } from 'react';
 import { Route, Routes, useMatch } from 'react-router-dom';
 import { Navbar, PearlNavbar } from './components/Navbar';
 import Home from './views/Home';
-import Play from './views/Play';
-import Collection from './views/Collection';
-import Store from './views/Store';
-import Profile from './views/Profile';
 import './views/pearl-sections.css';
 
+// Cada pantalla se descarga al entrar: el inicio carga solo lo suyo (importante con conexión lenta).
+const Play = lazy(() => import('./views/Play'));
+const Collection = lazy(() => import('./views/Collection'));
+const Store = lazy(() => import('./views/Store'));
+const Profile = lazy(() => import('./views/Profile'));
 const Duel = lazy(() => import('./views/Duel'));
 const DevArena = import.meta.env.DEV ? lazy(() => import('./views/DevArena')) : null; // arrastra Phaser: solo se descarga al entrar a un duelo
 

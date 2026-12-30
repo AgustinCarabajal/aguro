@@ -1,7 +1,7 @@
 import { ARENA_CAMERA, projectArena } from '@aguro/shared';
 
 export const SCENERY = {
-  url: '/arena/arena-bg.png',
+  url: '/arena/arena-bg.webp',
   width: 941, height: 1672, designWidth: 480, // calibran el balanceo del tazo; no son el tamaño del PNG
   disc: { x: 541, y: 891, width: 754 },
 } as const;

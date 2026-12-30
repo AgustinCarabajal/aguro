@@ -38,7 +38,7 @@ export function PearlNavbar() {
   return (
     <>
       <header className="pearl-header pearl-glass">
-        <Link className="pearl-brand" to="/" aria-label="AGURO · Inicio"><img src="/brand/logo.png" alt="AGURO" width="108" height="54" /></Link>
+        <Link className="pearl-brand" to="/" aria-label="AGURO · Inicio"><img src="/brand/logo.webp" alt="AGURO" width="108" height="54" /></Link>
         <nav className="pearl-top-links" aria-label="Navegación principal">
           {[PEARL_LINKS[0], PEARL_LINKS[2], PEARL_LINKS[1], PEARL_LINKS[3]].map(({ to, label, icon }) => (
             <NavLink key={to} to={to} end={to === '/'}><PearlIcon name={icon} />{label}</NavLink>
@@ -84,7 +84,7 @@ export function Navbar() {
   return (
     <>
     <header className="nav">
-      <NavLink to="/" className="brand" aria-label="Aguro"><img src="/brand/logo.png" alt="Aguro" /></NavLink>
+      <NavLink to="/" className="brand" aria-label="Aguro"><img src="/brand/logo.webp" alt="Aguro" /></NavLink>
       <nav>{LINKS.map(([to, label]) => <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => (isActive ? 'on' : '')}>{label}</NavLink>)}</nav>
       <div className="nav-user">
         {me ? <>
@@ -102,7 +102,7 @@ export function Navbar() {
           </>}
         </div>}
         <Link to="/?open=1" className="nav-packbtn" aria-label={`Abrir sobre (${me ? me.packs + me.legendaryPacks : 1})`}>
-          <img src="/brand/booster-closed.png" alt="" draggable={false} />{me && <b className={`badge-n ${me.packs + me.legendaryPacks ? '' : 'zero'}`}>{me.packs + me.legendaryPacks}</b>}
+          <img src="/brand/booster-closed.webp" alt="" draggable={false} />{me && <b className={`badge-n ${me.packs + me.legendaryPacks ? '' : 'zero'}`}>{me.packs + me.legendaryPacks}</b>}
         </Link>
       </div>
     </header>

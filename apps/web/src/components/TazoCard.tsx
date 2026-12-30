@@ -15,7 +15,7 @@ export function TazoCard({ t, frame, size = 112, selected, onClick, badge, count
   return (
     <button type="button" className={`tazo r-${t.rarity} ${selected ? 'sel' : ''}${pearl ? ' pearl-tazo' : ''} ${className}`} onClick={onClick} disabled={!onClick} draggable={dragFaceOnly ? undefined : draggable} onDragStart={onDragStart} onDragEnd={onDragEnd} title={`${t.name}${t.series ? ' · ' + t.series : ''} · ${LABEL[t.rarity]}`}>
       <span data-tilt={pearl ? undefined : ''} className={`frame ${frame ? 'f-' + frame : ''}`} style={{ width: size, height: pearl ? undefined : size }}>
-        <span className="ring" draggable={dragFaceOnly && draggable ? true : undefined}><img src={t.imageUrl} alt={t.name} width={size} height={size} loading="lazy" draggable={false} />{!pearl && <i className="fx" aria-hidden />}</span>
+        <span className="ring" draggable={dragFaceOnly && draggable ? true : undefined}><img src={t.imageUrl} alt={t.name} width={size} height={size} loading="lazy" decoding="async" draggable={false} />{!pearl && <i className="fx" aria-hidden />}</span>
         {badge && <span className="badge">{badge}</span>}
         {count != null && count > 1 && <span className="count-badge" title={`Tenés ${count} repetidos`}>×{count}</span>}
       </span>

@@ -1,6 +1,6 @@
 import type { SimResult, ThrowInput, ThrowPreview } from '@aguro/shared';
 
-export const DEFAULT_TAZO_BACK = '/brand/back-pog.png';
+export const DEFAULT_TAZO_BACK = '/brand/back-pog.webp';
 
 /** Contrato React <-> Phaser. React no toca objetos de Phaser; Phaser no conoce React. */
 export interface ArenaTextures { slammer: string | null; tower: string | null; back: string }
