@@ -65,13 +65,13 @@
 .pearl-mode--casual {
   --mode-light: var(--pearl-ice);
   --mode-button: linear-gradient(149deg, #d6e3fd, #acc0ed 47%, #b8b6ec 100%);
-  --pearl-surface: radial-gradient(ellipse at 92% 20%, #404e67ab, #252d4564 53%, transparent 84%), linear-gradient(128deg, #10101b, #0d111c);
+  --pearl-surface: radial-gradient(ellipse at 92% 20%, #404e6722, #252d4514 53%, transparent 84%), linear-gradient(128deg, #10101b26, #0d111c26);
   --pearl-rim: linear-gradient(135deg, #dce9ff9c, #b5c9f236 44%, #b5c9f260 85%, #e2e7ff40);
 }
 .pearl-mode--bet {
   --mode-light: var(--pearl-star);
   --mode-button: linear-gradient(149deg, #fff0c4, #ecd2a5 43%, #e4bae8 100%);
-  --pearl-surface: radial-gradient(ellipse at 91% 26%, #72593469, #4e384254 43%, transparent 83%), linear-gradient(131deg, #180f1c, #100b16);
+  --pearl-surface: radial-gradient(ellipse at 91% 26%, #72593415, #4e384212 43%, transparent 83%), linear-gradient(131deg, #180f1c26, #100b1626);
   --pearl-rim: linear-gradient(135deg, #ffedbab0, #f2a5d534 45%, #ffe38c56 86%, #bda9f438);
 }
 .pearl-mode-art {
@@ -130,7 +130,7 @@
   color: var(--pearl-ink);
 }
 .pearl-unlock {
-  --pearl-surface: linear-gradient(112deg, #1a131edc, #0f0c16ef 70%);
+  --pearl-surface: linear-gradient(112deg, #1a131e26, #0f0c1626 70%);
 }
 .pearl-unlock .pearl-section-heading { margin-bottom: 7px; }
 .pearl-unlock-progress { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; }
@@ -178,7 +178,7 @@
 }
 .pearl-formation h2 svg, .pearl-gallery h2 svg { width: 20px; height: 20px; color: var(--pearl-lavender); }
 .pearl-formation-main {
-  --pearl-surface: radial-gradient(ellipse at 10% 65%, #52364f54, transparent 72%), linear-gradient(131deg, #1c1226, #100c18 73%);
+  --pearl-surface: radial-gradient(ellipse at 10% 65%, #52364f12, transparent 72%), linear-gradient(131deg, #1c122626, #100c1826 73%);
   display: grid;
   grid-template-columns: minmax(68px, 108px) minmax(0, 1fr);
   align-items: center;
@@ -212,7 +212,7 @@
 .pearl-slot svg { width: 24px; height: 24px; }
 .pearl-formation .pearl-slot.drop-target { background: #f2a5d52e; outline-color: var(--pearl-sakura); }
 .pearl-formation-tower {
-  --pearl-surface: radial-gradient(ellipse at 57% 65%, #3f496534, transparent 72%), linear-gradient(157deg, #16121d, #0e0d17 70%);
+  --pearl-surface: radial-gradient(ellipse at 57% 65%, #3f496512, transparent 72%), linear-gradient(157deg, #16121d26, #0e0d1726 70%);
 }
 .pearl-tower-slots {
   position: relative;
@@ -315,7 +315,7 @@
 .pearl-detail :is(.td-img img, .rank-pill, .fx) { animation: none !important; }
 .pearl-detail .td-body h3 { font: 700 1.25rem/1.15 var(--pearl-title); }
 
-.pearl-pass-route { --pearl-surface: radial-gradient(ellipse at 91% 0%, #2f1f3b5c, transparent 77%), linear-gradient(150deg, #140f1a, #0e0b15 76%); }
+.pearl-pass-route { --pearl-surface: radial-gradient(ellipse at 91% 0%, #2f1f3b13, transparent 77%), linear-gradient(150deg, #140f1a26, #0e0b1526 76%); }
 .pearl-pass-route .pearl-message { margin-bottom: 10px; }
 .pearl-pass-heading h3 { font: 650 1rem/1.2 var(--pearl-title); }
 .pearl-pass-overview { padding: 10px 12px; background: #100d1d57; border-radius: 16px; }
@@ -621,3 +621,26 @@
 .pearl-embers i.is-spark { border-radius: 1px; background: #fff; clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%); box-shadow: none; filter: drop-shadow(0 0 4px var(--pull-a)); scale: 2.2; }
 @keyframes pearl-ember { 0% { opacity: 0; transform: translate(0, 0) scale(1); } 12% { opacity: .95; } 60% { opacity: .7; } 100% { opacity: 0; transform: translate(var(--drift), calc(var(--rise) * -1)) scale(.3); } }
 @media (prefers-reduced-motion: reduce) { .pearl-embers { display: none; } }
+
+/* ── Cards sin fondo: solo borde con brillo y una nebulosa sutil que se mueve, como el fondo de la app ── */
+.pearl-glass.pearl-glass, .pearl-header.pearl-header, .pearl-dock.pearl-dock {
+  background:
+    radial-gradient(ellipse 60% 75% at 18% 28%, rgb(124 79 184 / .14), transparent 70%) padding-box,
+    radial-gradient(ellipse 55% 70% at 82% 78%, rgb(249 168 212 / .09), transparent 70%) padding-box,
+    radial-gradient(ellipse 40% 50% at 55% 10%, rgb(196 181 253 / .07), transparent 70%) padding-box;
+  background-size: 170% 170%, 170% 170%, 170% 170%;
+  animation: pearl-card-nebula 26s ease-in-out infinite alternate;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+  border: 1px solid transparent;
+  box-shadow: none;
+}
+/* borde con degradé: aro de 1px vía máscara padding-box/border-box (bordes exactos, sin escalones) */
+.pearl-glass.pearl-glass::before, .pearl-header.pearl-header::before, .pearl-dock.pearl-dock::before { content: ''; position: absolute; inset: -1px; border: 1px solid transparent; border-radius: inherit; pointer-events: none; z-index: 2;
+  background: linear-gradient(135deg, rgb(226 214 255 / .8), rgb(196 181 253 / .2) 30%, rgb(249 168 212 / .16) 62%, rgb(226 214 255 / .6)) border-box;
+  -webkit-mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0) border-box; -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) padding-box exclude, linear-gradient(#000 0 0) border-box; }
+.pearl-glass.pearl-glass::after { background: linear-gradient(90deg, transparent, rgb(255 255 255 / .6), transparent); opacity: .6; }
+@keyframes pearl-card-nebula {
+  from { background-position: 0% 10%, 100% 90%, 40% 0%; }
+  to { background-position: 100% 80%, 0% 10%, 60% 100%; }
+}
+@media (prefers-reduced-motion: reduce) { .pearl-glass.pearl-glass, .pearl-header.pearl-header, .pearl-dock.pearl-dock { animation: none; } }
