@@ -77,6 +77,7 @@ export class DuelRoom {
       presentation: this.presentation,
       tazos,
       slammers: [l1.slammer, l2.slammer], towers: [l1.tower, l2.tower],
+      towerFrames: [l1.frame ?? null, l2.frame ?? null],
       scores: this.previousScores ?? this.state.scores, turn: replay?.side ?? this.state.turn, phase: this.state.phase, turnDeadline: this.deadline, seq: this.seq,
       actionState: this.actionState, serverNow: Date.now(), result: replay,
     };
@@ -217,7 +218,9 @@ export class DuelRoom {
       this.state = out.state; this.seq = nextSeq; // el estado en memoria solo avanza si la tirada quedó guardada
       this.timeouts[side] = auto ? this.timeouts[side] + 1 : 0;
       this.actionState = 'turn_transition';
-      this.lastResult = { duelId: this.row.id, startedAt: replayStartedAt || Date.now(), seq: this.seq, side, points: out.points, previousScores: this.previousScores,
+      const confirmedAt = Date.now(), startedAt = replayStartedAt || confirmedAt;
+      const revealAt = Math.max(confirmedAt, startedAt + sim.durationMs);
+      this.lastResult = { duelId: this.row.id, startedAt, revealAt, seq: this.seq, side, points: out.points, previousScores: this.previousScores,
         scores: this.state.scores, sim, auto, tiebreakRepeated: out.tiebreakRepeated };
       this.emit('duel:result', this.lastResult);
       this.transitionTimer = setTimeout(() => {
@@ -225,7 +228,7 @@ export class DuelRoom {
         if (this.ended || this.actionState !== 'turn_transition' || this.seq !== nextSeq) return;
         if (this.state.winner !== null) void this.finish(this.state.winner, 'score');
         else this.present('turn');
-      }, Math.max(0, resultTimeMs(sim) - (Date.now() - this.lastResult.startedAt)));
+      }, Math.max(0, revealAt + resultTimeMs(sim) - sim.durationMs - Date.now()));
     } finally { this.busy = false; }
   }
 

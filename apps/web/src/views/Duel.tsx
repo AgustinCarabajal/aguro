@@ -1,12 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import type { DuelActionState, DuelFlight, DuelPresentation, DuelSnapshot, DuelResult, ServerToClient, SimResult, ThrowInput, ThrowPreview } from '@aguro/shared';
-import { CFG } from '@aguro/shared';
-import Faceoff, { PlayerIdentity } from '../arena/Faceoff';
+import Faceoff from '../arena/Faceoff';
+import { DuelHud } from '../arena/DuelHud';
 import ThrowPanel from '../arena/ThrowPanel';
+import { DEFAULT_TAZO_BACK } from '../arena/bridge';
 import { getSocket } from '../lib/socket';
 import { useMe } from '../lib/session';
 import { useFetch } from '../lib/useFetch';
+import { PearlIcon } from '../components/PearlIcon';
+
+const ARENA_TEXTURES = { tower: null, back: DEFAULT_TAZO_BACK };
+const END_REASON = { score: '', forfeit: 'Abandono', disconnect: 'Desconexión', timeout: 'Tiempo agotado' };
 
 /** HUD en React; el tablero y el combate en Phaser. Los puntajes se muestran DESPUÉS de la animación. */
 export default function Duel() {
@@ -22,12 +27,12 @@ function Match({ id }: { id: string }) {
   const [actionState, setActionState] = useState<DuelActionState>('waiting_for_players');
   const [deadline, setDeadline] = useState(0), [now, setNow] = useState(Date.now()), [playing, setPlaying] = useState(false);
   const [flight, setFlight] = useState<DuelFlight | null>(null);
-  const [result, setResult] = useState<{ seq: number; sim: SimResult; startedAt: number } | null>(null), [lastPts, setLastPts] = useState<{ side: 0 | 1; points: number; auto: boolean } | null>(null);
-  const [end, setEnd] = useState<{ winner: 0 | 1; reason: string } | null>(null), [opp, setOpp] = useState<{ connected: boolean; graceUntil?: number }>({ connected: true });
+  const [result, setResult] = useState<{ seq: number; sim: SimResult; startedAt: number; revealAt?: number } | null>(null), [lastPts, setLastPts] = useState<{ side: 0 | 1; points: number; auto: boolean } | null>(null);
+  const [end, setEnd] = useState<Pick<Parameters<ServerToClient['duel:end']>[0], 'winner' | 'reason'> | null>(null), [opp, setOpp] = useState<{ connected: boolean; graceUntil?: number }>({ connected: true });
   const [unlockKey, setUnlockKey] = useState(0), [ghost, setGhost] = useState<ThrowPreview | null>(null), [resultSide, setResultSide] = useState<0 | 1>(0), [muted, setMuted] = useState(false);
-  const [celebration, setCelebration] = useState<{ count: number; label: string } | null>(null);
   const seq = useRef(0), submitted = useRef(false), offset = useRef(0), finished = useRef(false);
   const pending = useRef<DuelResult | null>(null);
+  const afterPlayback = useRef<(() => void)[]>([]);
   const [ready, setReady] = useState(false);
   const main = useFetch<{ tazos: { imageUrl: string; isMain: boolean; rarity?: string }[] }>('/collection');
 
@@ -41,7 +46,7 @@ function Match({ id }: { id: string }) {
       turnSeq = completed + 1;
       submitted.current = false;
       pending.current = null;
-      setPresentation(undefined); setFlight(null); setResult(null); setPlaying(false); setCelebration(null); setGhost(null);
+      setPresentation(undefined); setFlight(null); setResult(null); setPlaying(false); setGhost(null);
       setTurn(side); setDeadline(until - offset.current); setNow(Date.now());
       setActionState('waiting_for_player');
     };
@@ -49,10 +54,12 @@ function Match({ id }: { id: string }) {
       if (finished.current || r.duelId !== id || r.seq <= seq.current) return;
       seq.current = r.seq;
       pending.current = r;
+      afterPlayback.current = [];
+      setScores(r.previousScores);
       setTurn(r.side); setActionState('turn_transition'); setDeadline(0);
-      setGhost(null); setResultSide(r.side); setPlaying(true); setCelebration(null);
+      setGhost(null); setResultSide(r.side); setPlaying(true);
       setFlight(null);
-      setResult({ seq: r.seq, sim: r.sim, startedAt: r.startedAt - offset.current });
+      setResult({ seq: r.seq, sim: r.sim, startedAt: r.startedAt - offset.current, revealAt: r.revealAt === undefined ? undefined : r.revealAt - offset.current });
     };
     const startFlight: ServerToClient['duel:flight'] = f => {
       if (finished.current || f.duelId !== id || f.seq !== seq.current + 1) return;
@@ -60,16 +67,11 @@ function Match({ id }: { id: string }) {
     };
     const present: ServerToClient['duel:presentation'] = p => {
       if (finished.current || p.duelId !== id || p.seq !== seq.current + 1 || p.seq <= turnSeq) return;
+      if (pending.current) { afterPlayback.current.push(() => present(p)); return; }
       submitted.current = true;
-      const unresolved = pending.current;
-      if (unresolved) {
-        pending.current = null;
-        setScores(unresolved.scores);
-        setLastPts({ side: unresolved.side, points: unresolved.points, auto: unresolved.auto });
-      }
       setPresentation(p);
       setTurn(p.side); setActionState('presentation'); setDeadline(0);
-      setCelebration(null); setPlaying(false); setGhost(null);
+      setPlaying(false); setGhost(null);
     };
     const join = () => {
       const token = ++generation;
@@ -85,13 +87,18 @@ function Match({ id }: { id: string }) {
           if (sn.seq > seq.current) setScores(sn.scores);
           replay(sn.result); return;
         }
-        setScores(sn.scores);
+        if (!pending.current) setScores(sn.scores);
         if (sn.presentation) {
           seq.current = sn.seq;
           present(sn.presentation);
           return;
         }
-        if (sn.actionState === 'waiting_for_player') wait(sn.seq, sn.turn, sn.turnDeadline, sn.serverNow);
+        if (sn.actionState === 'waiting_for_player') {
+          if (pending.current) afterPlayback.current.push(() => {
+            if (sn.seq >= seq.current) wait(sn.seq, sn.turn, sn.turnDeadline, sn.serverNow);
+          });
+          else wait(sn.seq, sn.turn, sn.turnDeadline, sn.serverNow);
+        }
         else {
           seq.current = sn.seq;
           setTurn(sn.turn); setActionState(sn.actionState); setDeadline(0);
@@ -100,11 +107,14 @@ function Match({ id }: { id: string }) {
     };
     const disconnected = () => { generation++; setReady(false); setDeadline(0); setGhost(null); };
     const preview: ServerToClient['duel:preview'] = p => {
-      if (p.duelId === id && p.seq === seq.current + 1 && !finished.current) setGhost(p);
+      if (p.duelId === id && p.seq === seq.current + 1 && !finished.current) {
+        setGhost(last => last && last.x === p.x && last.y === p.y && last.tilt === p.tilt && last.angle === p.angle ? last : p);
+      }
     };
     const begin: ServerToClient['duel:turn'] = t => {
       if (finished.current || t.duelId !== id || t.seq <= seq.current) return;
       if (t.seq === seq.current + 1 && t.deadline <= currentDeadline) return;
+      if (pending.current) { afterPlayback.current.push(() => begin(t)); return; }
       wait(t.seq - 1, t.turn, t.deadline, t.serverNow);
       setPhase(t.phase); setScores(t.scores); setUnlockKey(k => k + 1);
     };
@@ -115,6 +125,7 @@ function Match({ id }: { id: string }) {
     };
     const done: ServerToClient['duel:end'] = event => {
       if (finished.current || event.duelId !== id || event.seq < seq.current) return;
+      if (pending.current) { afterPlayback.current.push(() => done(event)); return; }
       finished.current = true; pending.current = null; setPresentation(undefined);
       setScores(event.scores); setPlaying(false); setDeadline(0); setActionState('match_finished');
       setEnd(event); void refresh();
@@ -142,11 +153,22 @@ function Match({ id }: { id: string }) {
     };
   }, [id]);
 
+  const graceDeadline = opp.connected ? 0 : opp.graceUntil ?? 0;
   useEffect(() => {
-    if (!deadline && opp.connected) return;
-    const tick = setInterval(() => setNow(Date.now()), 150);
-    return () => clearInterval(tick);
-  }, [deadline, opp.connected]);
+    if (!deadline && !graceDeadline) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      const now = Date.now();
+      setNow(now);
+      const turnMs = deadline - now, graceMs = graceDeadline - now;
+      const turnDelay = turnMs > 0 ? (turnMs % 1000 || 1000) : Infinity;
+      const graceDelay = graceMs > 0 ? (graceMs % 1000 || 1000) : Infinity;
+      const delay = Math.min(turnDelay, graceDelay);
+      if (Number.isFinite(delay)) timer = setTimeout(tick, delay);
+    };
+    tick();
+    return () => clearTimeout(timer);
+  }, [deadline, graceDeadline]);
 
   const next = seq.current + 1;
   const onThrow = useCallback((input: ThrowInput) => {
@@ -160,16 +182,12 @@ function Match({ id }: { id: string }) {
   const onPreview = useCallback((preview: ThrowPreview) => {
     if (!submitted.current && getSocket().connected) getSocket().volatile.emit('duel:preview', { duelId: id, seq: next, preview });
   }, [id, next]);
-  const onCount = useCallback((seqNumber: number, count: number) => {
+  const onCount = useCallback((seqNumber: number, count: number, bonus?: boolean) => {
     const r = pending.current;
     if (!r || r.seq !== seqNumber || seq.current !== seqNumber) return;
     const display: [number, number] = [...r.previousScores];
     display[r.side] = Math.min(r.scores[r.side], display[r.side] + count);
-    if (count === r.sim.faceUpCount) {
-      setScores(r.scores);
-      const labels = ['Sin puntos', '+1', '+2', 'NICE SHOT!', 'EXCELLENT!', 'SMASH!'];
-      setCelebration({ count, label: labels[count]! });
-    } else setScores(display);
+    setScores(bonus ? r.scores : display);
   }, []);
   const onPlaybackEnd = useCallback((s: number) => {
     const p = pending.current;
@@ -177,45 +195,52 @@ function Match({ id }: { id: string }) {
     pending.current = null;
     setScores(p.scores); setLastPts({ side: p.side, points: p.points, auto: p.auto });
     setPlaying(false);
+    const continuations = afterPlayback.current;
+    afterPlayback.current = [];
+    continuations.forEach(continuation => continuation());
   }, []);
+  const slSide = result ? resultSide : turn;
+  const towerCards = snap?.towers?.[(1 - slSide) as 0 | 1];
+  const tower = useMemo(() => (towerCards ?? []).map(t => ({ url: t?.imageUrl ?? null, rarity: t?.rarity ?? null, name: t?.name })), [towerCards]);
+  const overlay = useMemo(() => presentation && snap &&
+    <Faceoff key={presentation.startedAt} presentation={presentation} clockOffset={offset.current} snapshot={snap} />,
+  [presentation, snap]);
+  const soundButton = useMemo(() => <button type="button" className="pvp-icon-button pvp-sound"
+    onClick={() => setMuted(value => !value)} aria-label="Silenciar arena" aria-pressed={muted} title={muted ? 'Activar sonido' : 'Silenciar arena'}>
+    <PearlIcon name={muted ? 'mute' : 'sound'} />
+  </button>, [muted]);
 
-  if (err && !snap) return <div className="card"><p className="err">{err}</p><button className="btn" onClick={() => nav('/play')}>Volver</button></div>;
-  if (!snap) return <p className="muted">Entrando a la sala…</p>;
+  if (err && !snap) return <div className="pvp-lobby-message pearl-glass"><p role="alert">{err}</p><button className="pearl-button" onClick={() => nav('/play')}>Volver al lobby</button></div>;
+  if (!snap) return <p className="pvp-lobby-message pearl-glass" role="status"><PearlIcon name="orbit" /> Entrando a la sala…</p>;
 
-  const mine = snap.you, myTurn = ready && deadline > now && turn === mine && actionState === 'waiting_for_player' && !end && !playing, left = Math.max(0, Math.ceil((deadline - now) / 1000));
+  const mine = snap.you, myTurn = ready && deadline > now && turn === mine && actionState === 'waiting_for_player' && !end && !playing;
+  const waiting = ready && actionState === 'waiting_for_player' && !end && !playing;
   // Tazo del tirador de turno: durante la animación el de quien tiró; fuera de ella, el de a quien le toca (así ves el del rival en su turno).
   // El tirador golpea la torre del rival; los dos ven el principal del tirador y los 5 tazos de la torre que recibe el golpe.
-  const slSide = playing ? resultSide : turn;
   const slammer = snap.slammers?.[slSide] ?? (slSide === mine ? main.data?.tazos.find((t) => t.isMain) ?? null : null);
   const slammerUrl = slammer?.imageUrl ?? null, slammerRarity = slammer?.rarity ?? null;
-  const tower = (snap.towers?.[(1 - slSide) as 0 | 1] ?? []).map((t) => ({ url: t?.imageUrl ?? null, rarity: t?.rarity ?? null }));
   return (
     <div className="duel pvp-match">
-      <div className="hud">
-        {[0, 1].map((i) => (
-          <div key={i} className={`score ${turn === i && ready && actionState === 'waiting_for_player' && !end ? 'turn' : ''} ${i === mine ? 'me' : ''}`}>
-            <PlayerIdentity name={snap.names[i]!} avatar={snap.avatars[i]} /><b>{scores[i]}</b><small>/ {CFG.match.winScore}</small>
-          </div>
-        ))}
-        <div className="timer" aria-live="polite">{end ? '—' : !ready || actionState !== 'waiting_for_player' || playing ? '…' : `${left}s`}</div>
+      <DuelHud snapshot={snap} scores={scores} active={waiting ? turn : null} ended={!!end}
+        pulse={playing && scores[resultSide] !== pending.current?.previousScores[resultSide] ? resultSide : null}
+        remainingMs={waiting ? deadline - now : null} />
+      <div className="pvp-turn-rail" aria-live="polite">
+        {waiting && <p className="pvp-turn-status" data-local={myTurn} key={turn}><PearlIcon name="spark" /> {myTurn ? 'Tu turno' : 'Turno del rival'}</p>}
       </div>
-      <p className="pvp-turn-status" aria-live="polite">
-        {actionState === 'waiting_for_player' && ready ? (myTurn ? 'TU TURNO' : 'TURNO DEL RIVAL') : ''}
-      </p>
-      {phase === 'tiebreak' && <div className="banner">⚔️ ¡Desempate 14-14! Gana la mayor tirada</div>}
-      {err && <div className="banner warn" role="alert">{err}</div>}
-      {!opp.connected && <div className="banner warn">Rival desconectado · gana por abandono en {Math.max(0, Math.ceil(((opp.graceUntil ?? 0) - now) / 1000))}s</div>}
-      <ThrowPanel canThrow={myTurn} turnId={next} unlockKey={unlockKey} flight={flight} result={result} muted={muted} celebration={celebration} slammerUrl={slammerUrl} slammerRarity={slammerRarity} tower={tower} ghost={ghost}
-        overlay={presentation && <Faceoff key={presentation.startedAt} presentation={presentation} clockOffset={offset.current} snapshot={snap} />}
-        textures={{ tower: null, back: '/tazos/back-aguro.svg' }} onThrow={onThrow} onPreview={onPreview} onCount={onCount} onPlaybackEnd={onPlaybackEnd}
-        extra={<button className="btn sm alt" onClick={() => setMuted(!muted)} aria-label="Sonido">{muted ? '🔇' : '🔊'}</button>} />
-      {lastPts && <p className="center">Última tirada: <b>{snap.names[lastPts.side]}</b> +{lastPts.points}{lastPts.auto ? ' (timeout)' : ''}</p>}
+      {phase === 'tiebreak' && <div className="pvp-status-message"><PearlIcon name="arena" /> ¡Desempate 14-14! Gana la mayor tirada</div>}
+      {err && <div className="pvp-status-message pvp-status-message--warn" role="alert">{err}</div>}
+      {!opp.connected && <div className="pvp-status-message pvp-status-message--warn"><PearlIcon name="clock" /> Rival desconectado · gana por abandono en {Math.max(0, Math.ceil(((opp.graceUntil ?? 0) - now) / 1000))}s</div>}
+      <ThrowPanel canThrow={myTurn} turnId={next} unlockKey={unlockKey} flight={flight} result={result} muted={muted} slammerUrl={slammerUrl} slammerRarity={slammerRarity} tower={tower} towerFrame={snap.towerFrames?.[(1 - slSide) as 0 | 1]} ghost={ghost}
+        overlay={overlay} textures={ARENA_TEXTURES} onThrow={onThrow} onPreview={onPreview} onCount={onCount} onPlaybackEnd={onPlaybackEnd}
+        extra={soundButton} />
+      {lastPts && <p className="pvp-last-points"><span>Última tirada · <b>{snap.names[lastPts.side]}</b>{lastPts.auto ? ' · Tiempo agotado' : ''}</span><strong>+{lastPts.points}</strong></p>}
       {end && !playing && (
-        <div className="modal"><div className="modal-card center">
-          <h2>{end.winner === mine ? '🏆 ¡Ganaste!' : 'Perdiste'}</h2>
-          <p>{scores[0]} – {scores[1]} · {end.reason === 'score' ? '' : `por ${end.reason}`}</p>
+        <div className="modal pvp-end-shell"><div className="modal-card pearl-glass pvp-end-card" data-win={end.winner === mine} role="dialog" aria-modal="true" aria-labelledby="pvp-end-title">
+          <span className="pvp-end-crest" aria-hidden="true"><PearlIcon name={end.winner === mine ? 'medal' : 'orbit'} /></span>
+          <h2 id="pvp-end-title">{end.winner === mine ? '¡Ganaste!' : 'Derrota'}</h2>
+          <p>{scores[0]} – {scores[1]}{end.reason !== 'score' && ` · ${END_REASON[end.reason]}`}</p>
           {snap.mode === 'bet' && <p>{end.winner === mine ? 'Te quedás con ambos tazos.' : 'Tu tazo apostado pasó al rival.'}</p>}
-          <button className="btn" onClick={() => nav('/play')}>Volver al lobby</button>
+          <button className="pearl-button" onClick={() => nav('/play')}>Volver al lobby <PearlIcon name="arrow" /></button>
         </div></div>
       )}
     </div>

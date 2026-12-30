@@ -1,65 +1,194 @@
-import { useState } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { RARITY_WEIGHTS, type Rarity } from '@aguro/shared';
 import { PackOpener } from '../components/PackOpener';
+import { PearlIcon, type PearlIconName } from '../components/PearlIcon';
 import { useFetch } from '../lib/useFetch';
 import { useMe } from '../lib/session';
+import './pearl-orbit.css';
 
 type Row = { rank: number; id: string; name: string; avatar: string | null; wins: number };
+type Drop = { user: string; rarity: Rarity; name: string; imageUrl: string; at?: string };
+type Tier = { tier_no: number; track: 'free' | 'premium'; wins_needed: number; reward_type: 'packs' | 'tazo' | 'cosmetic'; reward_ref: string };
+type Pass = { season: { name: string }; wins: number; premium: boolean; tiers: Tier[] };
 
-function Leaderboard() {
-  const [kind, setKind] = useState<'gold' | 'silver'>('gold');
-  const { data } = useFetch<{ rows: Row[] }>(`/leaderboard?kind=${kind}`);
+const RARITY_LABEL: Record<Rarity, string> = {
+  common: 'Común', uncommon: 'Poco común', rare: 'Raro', epic: 'Épico', legendary: 'Legendario', mythic: 'Mítico',
+};
+const BOOSTER = '/brand/pearl-booster.webp';
+const PREMIUM = '/brand/pearl-legendary.webp';
+const percentage = new Intl.NumberFormat('es-AR', { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+function SectionHeading({ icon, id, children }: { icon: PearlIconName; id: string; children: ReactNode }) {
+  return <header className="pearl-section-heading"><span className="pearl-section-icon"><PearlIcon name={icon} /></span><h2 id={id}>{children}</h2></header>;
+}
+
+function EmptyState({ icon, children }: { icon: PearlIconName; children: ReactNode }) {
+  return <div className="pearl-empty"><PearlIcon name={icon} /><p>{children}</p></div>;
+}
+
+function Hero() {
+  const { me } = useMe();
+  const premiumFirst = !!me && !me.packs && me.legendaryPacks > 0;
   return (
-    <section className={`card board ${kind}`}>
-      <div className="tabs">
-        <button className={kind === 'gold' ? 'on gold' : ''} onClick={() => setKind('gold')}>🏆 Dorado · apuestas</button>
-        <button className={kind === 'silver' ? 'on silver' : ''} onClick={() => setKind('silver')}>🥈 Plateado · casual</button>
+    <section className="pearl-hero pearl-glass" aria-labelledby="pearl-title">
+      <div className="pearl-hero-art" aria-hidden="true">
+        <svg className="pearl-hero-orbits" viewBox="0 0 500 370">
+          <defs>
+            <linearGradient id="pearl-orbit-light" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox">
+              <stop stopColor="#B5C9F2" stopOpacity=".1" /><stop offset=".48" stopColor="#F7F1FC" stopOpacity=".85" />
+              <stop offset=".78" stopColor="#F2A5D5" stopOpacity=".66" /><stop offset="1" stopColor="#BDA9F4" stopOpacity=".15" />
+            </linearGradient>
+          </defs>
+          <ellipse cx="252" cy="196" rx="219" ry="68" fill="none" stroke="url(#pearl-orbit-light)" transform="rotate(-24 252 196)" />
+          <ellipse cx="252" cy="196" rx="230" ry="84" fill="none" stroke="#F7F1FC" strokeOpacity=".22" transform="rotate(-24 252 196)" strokeDasharray="2 6" />
+          <circle cx="421" cy="111" r="3" fill="#F7F1FC" /><circle cx="77" cy="254" r="2" fill="#B5C9F2" />
+        </svg>
+        <img className="pearl-hero-pack pearl-hero-pack--back" src={premiumFirst ? BOOSTER : PREMIUM} alt="" decoding="async" draggable={false} />
+        <img className="pearl-hero-pack pearl-hero-pack--front" src={premiumFirst ? PREMIUM : BOOSTER} alt="" fetchPriority="high" draggable={false} />
+        <svg className="pearl-hero-orbits pearl-hero-orbits--front" viewBox="0 0 500 370">
+          <path d="M65 295c78 34 237-25 344-115" fill="none" stroke="#F2C2ED" strokeWidth="1.25" strokeLinecap="round" />
+          <path d="M84 304c68 22 225-35 306-98" fill="none" stroke="#F7F1FC" strokeOpacity=".35" strokeLinecap="round" />
+        </svg>
+        <PearlIcon className="pearl-hero-star pearl-hero-star--large" name="spark" />
+        <PearlIcon className="pearl-hero-star pearl-hero-star--small" name="spark" />
+        <PearlIcon className="pearl-hero-star pearl-hero-star--left" name="spark" />
       </div>
-      <h3>Top de la semana por wins</h3>
-      <ol>{data?.rows.map((r) => <li key={r.id}><span className="pos">#{r.rank}</span>{r.avatar && <img src={r.avatar} alt="" />}<span>{r.name}</span><b>{r.wins}</b></li>)}</ol>
-      {data && !data.rows.length && <p className="muted">Todavía nadie ganó esta semana.</p>}
+      <div className="pearl-hero-copy">
+        <div className="pearl-kicker"><PearlIcon name="orbit" /> Colección de tazos</div>
+        <h1 id="pearl-title">Tu próximo <span>tazo favorito.</span></h1>
+        <p>Abrí boosters y sumá personajes de anime a tu colección.</p>
+      </div>
+      <div className="pearl-hero-action">
+        <PackOpener presentation="pearl" />
+        {!me && <small>1 sobre de prueba por invitado</small>}
+      </div>
     </section>
   );
 }
 
-const RLABEL: Record<string, string> = { common: 'Común', uncommon: 'Poco común', rare: 'Raro', epic: 'Épico', legendary: 'Legendario', mythic: 'Mítico' };
+function ArenaEntry() {
+  return (
+    <section className="pearl-arena pearl-glass" aria-labelledby="pearl-arena-title">
+      <img className="pearl-arena-image" src="/arena/pearl-preview.webp" alt="" decoding="async" />
+      <div className="pearl-arena-shade" />
+      <div className="pearl-arena-top"><span className="pearl-arena-icon"><PearlIcon name="arena" /></span><span className="pearl-arena-mode">1 vs 1</span></div>
+      <div className="pearl-arena-content">
+        <h2 id="pearl-arena-title">Arena <span>PvP</span></h2>
+        <p>Duelos casuales o con apuesta de tazos.</p>
+        <Link className="pearl-button" to="/play">Entrar a la arena <PearlIcon name="external" className="pearl-button-tail" /></Link>
+      </div>
+    </section>
+  );
+}
+
+function Leaderboard() {
+  const [kind, setKind] = useState<'gold' | 'silver'>('gold');
+  const { data, err } = useFetch<{ rows: Row[] }>(`/leaderboard?kind=${kind}`);
+  return (
+    <section className="pearl-panel pearl-glass" aria-labelledby="pearl-ranking-title">
+      <SectionHeading id="pearl-ranking-title" icon="medal">Ranking semanal</SectionHeading>
+      <div className="pearl-switch" role="group" aria-label="Modalidad del ranking">
+        <button type="button" aria-pressed={kind === 'gold'} onClick={() => setKind('gold')}><PearlIcon name="medal" /> Dorado <small>Apuestas</small></button>
+        <button type="button" aria-pressed={kind === 'silver'} onClick={() => setKind('silver')}><PearlIcon name="medal" /> Plateado <small>Casual</small></button>
+      </div>
+      {data?.rows.length ? (
+        <ol className="pearl-ranking pearl-scroll" aria-label="Jugadores ordenados por victorias">
+          {data.rows.map(r => <li key={r.id}>
+            <span className="pearl-rank-position">{String(r.rank).padStart(2, '0')}</span>
+            <span className="pearl-rank-avatar">{r.avatar ? <img src={r.avatar} alt="" loading="lazy" width="32" height="32" /> : r.name.slice(0, 1).toUpperCase()}</span>
+            <span className="pearl-list-name">{r.name}</span><b aria-label={`${r.wins} victorias`}>{r.wins}</b>
+          </li>)}
+        </ol>
+      ) : <EmptyState icon="medal">{data ? 'Todavía nadie ganó esta semana.' : err ? 'No se pudo cargar el ranking.' : 'Cargando el ranking…'}</EmptyState>}
+    </section>
+  );
+}
+
+function FeaturedBoosters() {
+  return (
+    <section className="pearl-panel pearl-glass" aria-labelledby="pearl-boosters-title">
+      <SectionHeading id="pearl-boosters-title" icon="pack">Boosters destacados</SectionHeading>
+      <div className="pearl-boosters">
+        <article className="pearl-booster pearl-booster--normal">
+          <div className="pearl-booster-copy"><h3>Booster clásico</h3><small>5 tazos por sobre</small></div>
+          <img src={BOOSTER} alt="" loading="lazy" decoding="async" />
+        </article>
+        <article className="pearl-booster pearl-booster--premium">
+          <div className="pearl-booster-copy"><h3>Booster premium</h3><small>Legendario o mítico garantizado</small></div>
+          <img src={PREMIUM} alt="" loading="lazy" decoding="async" />
+        </article>
+      </div>
+      <p className="pearl-odds">Por tazo clásico <span><PearlIcon name="spark" />{percentage.format(RARITY_WEIGHTS.legendary / 100)} legendario</span><span><PearlIcon name="spark" />{percentage.format(RARITY_WEIGHTS.mythic / 100)} mítico</span></p>
+    </section>
+  );
+}
+
+function RecentDrops() {
+  const { data, err } = useFetch<{ drops: Drop[] }>('/feed/drops');
+  return (
+    <section className="pearl-panel pearl-glass" aria-labelledby="pearl-drops-title">
+      <SectionHeading id="pearl-drops-title" icon="spark">Drops de la comunidad</SectionHeading>
+      {data?.drops.length ? (
+        <ul className="pearl-drops pearl-scroll">
+          {data.drops.map((drop, index) => <li className={`pearl-drop pearl-drop--${drop.rarity}`} key={`${drop.at ?? ''}-${index}`}>
+            <span className="pearl-drop-portrait"><img src={drop.imageUrl} alt="" loading="lazy" decoding="async" width="42" height="42" /></span>
+            <div className="pearl-drop-copy"><b>{drop.name}</b><small>Conseguido por {drop.user}</small></div>
+            <span className="pearl-rarity"><PearlIcon name="spark" />{RARITY_LABEL[drop.rarity] ?? drop.rarity}</span>
+          </li>)}
+        </ul>
+      ) : <EmptyState icon="spark">{data ? 'Todavía no hay drops épicos o superiores.' : err ? 'No se pudieron cargar los drops.' : 'Cargando los drops…'}</EmptyState>}
+    </section>
+  );
+}
+
+function rewardLabel(tier: Tier) {
+  if (tier.reward_type === 'packs') return Number(tier.reward_ref) === 1 ? '1 sobre' : `${tier.reward_ref} sobres`;
+  return tier.reward_type === 'tazo' ? 'Tazo de colección' : 'Cosmético exclusivo';
+}
+
+function BattlePass() {
+  const { data, err } = useFetch<{ pass: Pass | null }>('/pass');
+  const pass = data?.pass;
+  const next = pass?.tiers.find(t => t.track === 'free' && t.wins_needed > pass.wins);
+  const level = next?.tier_no ?? pass?.tiers.at(-1)?.tier_no;
+  const rewards = pass?.tiers.filter(t => t.tier_no === level);
+  const goal = next?.wins_needed ?? (pass ? Math.max(pass.wins, 1) : 1);
+  const progress = pass ? next ? Math.min(1, pass.wins / goal) : 1 : 0;
+  return (
+    <section className="pearl-panel pearl-pass pearl-glass" aria-labelledby="pearl-pass-title">
+      <SectionHeading id="pearl-pass-title" icon="pass">Pase de batalla</SectionHeading>
+      {pass ? <>
+        <div className="pearl-pass-summary">
+          <strong>{pass.season.name}</strong>
+          <span><PearlIcon name={pass.premium ? 'spark' : 'lock'} />{pass.premium ? 'Premium activo' : 'Premium bloqueado'}</span>
+        </div>
+        <div className="pearl-progress" role="progressbar" aria-label="Progreso del pase de batalla" aria-valuenow={Math.round(progress * 100)}>
+          <span style={{ '--pearl-progress': progress } as CSSProperties} />
+        </div>
+        <div className="pearl-pass-stats">
+          <span><b className="pearl-value" key={pass.wins}>{pass.wins}</b> victorias</span>
+          <span>{next ? `Faltan ${next.wins_needed - pass.wins} para el próximo hito` : 'Pase completo'}</span>
+        </div>
+        {!!rewards?.length && <ul className="pearl-rewards">
+          {rewards.map(tier => <li key={tier.track}><PearlIcon name={tier.reward_type === 'packs' ? 'pack' : tier.reward_type === 'tazo' ? 'orbit' : 'spark'} />
+            <span><small>{tier.track === 'free' ? 'Gratis' : 'Premium'}</small><b>{rewardLabel(tier)}</b></span></li>)}
+        </ul>}
+      </> : <EmptyState icon="pass">{data ? 'No hay temporada activa.' : err ? 'No se pudo cargar el pase.' : 'Cargando el pase…'}</EmptyState>}
+      <Link className="pearl-button pearl-button--compact" to="/store">Ver pase <PearlIcon name="arrow" className="pearl-button-tail" /></Link>
+    </section>
+  );
+}
 
 export default function Home() {
-  const { me } = useMe();
-  const drops = useFetch<{ drops: { user: string; rarity: string; name: string; imageUrl: string }[] }>('/feed/drops');
-  const pass = useFetch<{ pass: { season: { name: string; endsAt: string }; wins: number; premium: boolean; tiers: any[] } | null }>('/pass');
-  const p = pass.data?.pass;
-  const next = p?.tiers.filter((t) => t.track === 'free' && t.wins_needed > p.wins)[0];
   return (
-    <div className="grid home">
-      <section className="hero card">
-        <img className="hero-logo" src="/brand/logo.png" alt="Aguro" />
-        <p>Tazos de anime. Duelos 1v1. Apostá y ganá el tazo de tu rival.</p>
-        <div className="row wrap"><PackOpener /><Link className="btn alt" to="/play">Jugar ahora</Link></div>
-        {!me && <p className="muted">Invitado: 1 sobre de prueba. PvP y lobbies requieren Discord.</p>}
-      </section>
+    <div className="pearl-lobby">
+      <Hero />
+      <ArenaEntry />
+      <FeaturedBoosters />
       <Leaderboard />
-      <section className="card">
-        <h3>Boosters destacados</h3>
-        <div className="row wrap">
-          {[['legendary', 'Drops legendarios', '1.8% por tazo'], ['mythic', 'Drops míticos', '0.2% por tazo']].map(([r, t, d]) => (
-            <div key={r} className={`booster r-${r}`}><span data-tilt className="tilt-pack"><img src={r === 'legendary' ? '/brand/legendary-closed.png' : '/brand/booster.png'} alt="Booster Pack" draggable={false} /></span><b>{t}</b><small>{d}</small></div>
-          ))}
-        </div>
-      </section>
-      <section className="card">
-        <h3>Drops recientes de la comunidad</h3>
-        <ul className="feed">{drops.data?.drops.map((d, i) => <li key={i} className={`r-${d.rarity}`}><img src={d.imageUrl} alt="" /><span><b>{d.user}</b> sacó <b>{d.name}</b></span><span className={`rank-pill r-${d.rarity}`}>{RLABEL[d.rarity] ?? d.rarity}</span></li>)}</ul>
-        {drops.data && !drops.data.drops.length && <p className="muted">Sin drops épicos+ todavía.</p>}
-      </section>
-      <section className="card pass-banner">
-        {p ? <>
-          <h3>Pase de Batalla · {p.season.name}</h3>
-          <div className="bar"><i style={{ width: `${Math.min(100, next ? (p.wins / next.wins_needed) * 100 : 100)}%` }} /></div>
-          <p>{p.wins} wins {next ? `· próximo hito en ${next.wins_needed - p.wins}` : '· ¡track completo!'} · {p.premium ? '⭐ Premium activo' : 'Track premium bloqueado'}</p>
-          <Link className="btn" to="/store">Ver pase</Link>
-        </> : <><h3>Pase de Batalla</h3><p className="muted">No hay temporada activa.</p></>}
-      </section>
+      <RecentDrops />
+      <BattlePass />
     </div>
   );
 }

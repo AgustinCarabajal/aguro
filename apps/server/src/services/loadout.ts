@@ -4,7 +4,7 @@ import { HttpError, pool, tx } from '../db.js';
 import { TAZO_SELECT, tazoView } from './common.js';
 
 export const TOWER_SIZE = 5;
-export interface Loadout { slammer: TazoView | null; tower: (TazoView | null)[] }
+export interface Loadout { slammer: TazoView | null; tower: (TazoView | null)[]; frame?: string | null }
 type Q = { query: PoolClient['query'] };
 
 /** Torre elegida (ids de tazos, en orden de slot). */
@@ -47,7 +47,8 @@ export async function buildLoadout(q: Q, userId: string): Promise<Loadout> {
       tower.push(r); used.add(r.id); defs.add(r.def_id);
     }
   }
-  return { slammer: main ? tazoView(main) : null, tower: [...tower.map(tazoView), ...Array(Math.max(0, TOWER_SIZE - tower.length)).fill(null)] };
+  const { rows } = await q.query('SELECT tazo_frame FROM users WHERE id=$1', [userId]);
+  return { slammer: main ? tazoView(main) : null, tower: [...tower.map(tazoView), ...Array(Math.max(0, TOWER_SIZE - tower.length)).fill(null)], frame: rows[0]?.tazo_frame ?? null };
 }
 
 /** Loadout de ambos jugadores, congelado en la fila del duelo la primera vez (así no cambia si reconectan o editan su torre a mitad). */

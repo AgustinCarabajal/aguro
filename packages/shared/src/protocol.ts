@@ -43,6 +43,7 @@ export interface DuelSnapshot {
   tazos: [TazoView | null, TazoView | null];                  // tazos en juego en una apuesta
   slammers: [TazoView | null, TazoView | null];               // tazo principal de cada jugador (con el que golpea)
   towers: [(TazoView | null)[], (TazoView | null)[]];         // torre de 5 de cada jugador (la que golpea el rival)
+  towerFrames?: [string | null, string | null];
   scores: [number, number]; turn: 0 | 1; phase: 'normal' | 'tiebreak'; turnDeadline: number; seq: number; actionState: DuelActionState; serverNow: number; result?: DuelResult;
 }
 /** Estado autoritativo del turno; la puntería/arrastre permanece local al cliente. */
@@ -54,7 +55,7 @@ export type DuelActionState = 'waiting_for_players' | 'presentation' | 'waiting_
 export interface DuelFlight {
   duelId: string; seq: number; startedAt: number; flight: Pick<SimResult, 'entities' | 'events' | 'durationMs' | 'tilt' | 'dtMs'>;
 }
-export interface DuelResult { duelId: string; startedAt: number; seq: number; side: 0 | 1; points: number; previousScores: [number, number]; scores: [number, number]; sim: SimResult; auto: boolean; tiebreakRepeated: boolean }
+export interface DuelResult { duelId: string; startedAt: number; revealAt?: number; seq: number; side: 0 | 1; points: number; previousScores: [number, number]; scores: [number, number]; sim: SimResult; auto: boolean; tiebreakRepeated: boolean }
 export interface ServerToClient {
   'bets:update': (p: { open: BetCard[] }) => void;
   'duel:pending': (p: { duelId: string; mode: 'casual' | 'bet'; deadline: number; opponent: { name: string; trophies: number }; yours: TazoView | null; theirs: TazoView | null }) => void;

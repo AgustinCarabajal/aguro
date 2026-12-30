@@ -5,6 +5,7 @@ import { api, ApiError } from '../lib/api';
 import { useMe } from '../lib/session';
 import { TazoDetail } from './TazoDetail';
 import { TazoCard } from './TazoCard';
+import { PearlIcon } from './PearlIcon';
 
 const ORDER = ['mythic', 'legendary', 'epic', 'rare', 'uncommon', 'common'];
 const rank = (r: string) => ORDER.indexOf(r);
@@ -26,7 +27,7 @@ const KINDS: Record<Kind, { art: string; name: string; hint: string }> = {
   legendary: { art: 'legendary', name: 'Sobre premium', hint: 'Garantiza un legendario o mítico' },
 };
 
-export function PackOpener({ label = 'Abrir sobre' }: { label?: string }) {
+export function PackOpener({ label = 'Abrir sobre', presentation = 'default' }: { label?: string; presentation?: 'default' | 'pearl' }) {
   const { me, refresh } = useMe();
   // Tipos de sobre que el usuario puede abrir ahora (invitado: solo el de prueba). Con 2 o más aparece la rueda para elegir.
   const kinds: Kind[] = !me ? ['normal'] : [...(me.packs > 0 ? ['normal' as const] : []), ...(me.legendaryPacks > 0 ? ['legendary' as const] : [])];
@@ -72,9 +73,15 @@ export function PackOpener({ label = 'Abrir sobre' }: { label?: string }) {
   const turn = (d: number) => { const i = kinds.indexOf(kind); setKind(kinds[(i + d + kinds.length * 4) % kinds.length]!); };
   useEffect(() => { if (!modal || !wheel) return; const k = (e: KeyboardEvent) => { if (e.key === 'ArrowLeft') turn(-1); if (e.key === 'ArrowRight') turn(1); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); });
   return (
-    <div className="opener">
-      <span data-tilt className="tilt-pack"><img className="pack-img" src={`/brand/${me && !me.packs && me.legendaryPacks ? 'legendary-closed' : 'booster'}.png`} alt="Booster Pack" draggable={false} /></span>
-      <button className="btn big" onClick={show} disabled={me ? left < 1 : false}>{me ? `${label} (${left})` : 'Probar sobre demo'}</button>
+    <div className={presentation === 'pearl' ? 'pearl-pack-launcher' : 'opener'}>
+      {presentation === 'default' && <span data-tilt className="tilt-pack"><img className="pack-img" src={`/brand/${me && !me.packs && me.legendaryPacks ? 'legendary-closed' : 'booster'}.png`} alt="Booster Pack" draggable={false} /></span>}
+      {presentation === 'pearl' ? (
+        <button type="button" className="pearl-button pearl-button--solid" onClick={show} disabled={!!me && left < 1}>
+          <PearlIcon name="spark" />
+          <span>{me ? <>{label} (<span key={left} className="pearl-value">{left}</span>)</> : 'Probar sobre demo'}</span>
+          <PearlIcon name="arrow" className="pearl-button-tail" />
+        </button>
+      ) : <button type="button" className="btn big" onClick={show} disabled={!!me && left < 1}>{me ? `${label} (${left})` : 'Probar sobre demo'}</button>}
       {modal && (
         <div className="modal pack-modal" onClick={close}>
           <div className={`pack-stage ${kind}`} onClick={(e) => e.stopPropagation()}>

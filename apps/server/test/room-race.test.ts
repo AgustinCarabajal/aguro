@@ -145,6 +145,31 @@ describe('estado autoritativo de una jugada', () => {
     expect(events.filter((e) => e.name === 'duel:turn')).toHaveLength(2);
   });
 
+  it('envía la misma ventana de revelación a ambos lados incluso si el resultado se confirma tarde', async () => {
+    vi.useFakeTimers();
+    const events: { name: string; payload: any }[] = [], r = room(events);
+    r.join('u1', socket()); r.join('u2', socket());
+    await vi.advanceTimersByTimeAsync(introMs);
+    simulation.run.mockImplementation(async (_seed, _input, publishFlight) => {
+      publishFlight(result);
+      await new Promise(resolve => setTimeout(resolve, 300));
+      return result;
+    });
+    const throwStarted = Date.now();
+    const pending = r.onThrow('u1', 1, input);
+    await vi.advanceTimersByTimeAsync(300);
+    await pending;
+    const first = await r.snapshot(0), second = await r.snapshot(1);
+    expect(first.result).toEqual(second.result);
+    expect(first.result?.startedAt).toBe(throwStarted);
+    expect(first.result?.revealAt).toBe(throwStarted + 300);
+    expect(first.turnDeadline).toBe(0);
+    await vi.advanceTimersByTimeAsync(resultTimeMs(result) - result.durationMs - 1);
+    expect((await r.snapshot(1)).actionState).toBe('turn_transition');
+    await vi.advanceTimersByTimeAsync(1 + PVP_PRESENTATION.turnMs);
+    expect((await r.snapshot(1)).actionState).toBe('waiting_for_player');
+  });
+
   it('no acepta tiros sin rival ni desde un socket reemplazado y reanuda la misma jugada', async () => {
     vi.useFakeTimers();
     const events: { name: string; payload: any }[] = [], r = room(events);

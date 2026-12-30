@@ -1,12 +1,13 @@
 import { addContainment, DECK_SEGMENTS, combatGroups, incomingGroups } from './containment.js';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { APRON, ARENA, FLIGHT_VOLUME, deckOutline, CFG, COIN, INPUT_LIMITS, RELEASE, THROW, launchPoint, launchMotion, powerProgress, type DuelFlight, type Keyframe, type SimEvent, type SimResult, type ThrowInput } from '@aguro/shared';
+import { APRON, ARENA, FLIGHT_VOLUME, deckOutline, CFG, COIN, INPUT_LIMITS, RELEASE, THROW, launchPoint, launchMotion, powerProgress, towerPose, type DuelFlight, type Keyframe, type SimEvent, type SimResult, type ThrowInput } from '@aguro/shared';
 
 export const SIM = { dt: THROW.dt, keyEvery: 8, maxTicks: 4800, towerSize: CFG.match.towerSize } as const;
 export const TIMEOUT_INPUT: ThrowInput = { x: 0, y: 0, tilt: 0, angle: 0, power: INPUT_LIMITS.minPower };
 const FLIGHT_CHUNKS = [96, 240, 480];
+const ENTRY_RADIUS = Math.hypot(COIN.radius, COIN.thickness / 2);
 const CONTACT = {
-  strikerDensity: 1.56, towerLinearDamping: 1.0, towerAngularDamping: 1.48, strikerRestitution: 0.46,
+  strikerDensity: 3.12, towerLinearDamping: 1.0, towerAngularDamping: 1.48, strikerRestitution: 0.46,
   impactLift: 0.83, lateralTransfer: 0.42, spreadCurve: 1.7, maxTransfer: 46, momentumShare: 0.96, armRatio: 0.96,
   chainWindowMs: 200, chainTransfer: 0.43, chainLift: 0.72,
 } as const;
@@ -68,6 +69,7 @@ export async function simulate(seed: number, rawInput: ThrowInput, publishFlight
     const apron = addContainment(world);
     const lp = launchPoint(input.x, input.y);
     const motion = launchMotion(lp.x, lp.y, input.angle, input.power, input.tilt, input.release, lp.z);
+    const power = powerProgress(input.power), spread = power ** CONTACT.spreadCurve;
     const makeCoin = (id: string, desc: RAPIER.RigidBodyDesc): CoinBody => {
       const body = world.createRigidBody(desc.setCcdEnabled(true).setCanSleep(true).setAngularDamping(id === 'slammer' ? THROW.angularDamping : CONTACT.towerAngularDamping).setLinearDamping(id === 'slammer' ? 0 : CONTACT.towerLinearDamping));
       const collider = RAPIER.ColliderDesc.cylinder(COIN.thickness / 2, COIN.radius)
@@ -76,8 +78,11 @@ export async function simulate(seed: number, rawInput: ThrowInput, publishFlight
         .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS | RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS);
       return { id, body, collider: world.createCollider(collider, body), frames: [] };
     };
-    const tower = Array.from({ length: SIM.towerSize }, (_, i) => makeCoin(`t${i}`, RAPIER.RigidBodyDesc.dynamic()
-      .setTranslation(0, COIN.thickness * (i + 0.5), ARENA.cy).setGravityScale(0)));
+    const tower = Array.from({ length: SIM.towerSize }, (_, i) => {
+      const pose = towerPose(i);
+      return makeCoin(`t${i}`, RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(pose.x, pose.z, pose.y).setRotation({ x: pose.qx, y: pose.qy, z: pose.qz, w: pose.qw }).setGravityScale(0));
+    });
     const slam = makeCoin('slammer', RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(motion.x, motion.z, motion.y).setRotation(motion.rotation)
       .setLinvel(motion.vx, motion.vz, motion.vy).setAngvel(motion.angular).setGravityScale(0));
@@ -87,7 +92,7 @@ export async function simulate(seed: number, rawInput: ThrowInput, publishFlight
     const energized = new Set<CoinBody>();
     let impactAt = -Infinity;
     const collisionSpeed = new Map<CoinBody, number>();
-    let tick = 0, quiet = 0, entered = false, descending = true, lastClink = -Infinity;
+    let tick = 0, quiet = 0, entered = false, descending = true, lastClink = -Infinity, nextChunk = 0;
     const record = () => {
       const t = Math.round(tick * dt * 1000);
       for (const c of all) {
@@ -98,11 +103,11 @@ export async function simulate(seed: number, rawInput: ThrowInput, publishFlight
     };
     record();
     while (tick < SIM.maxTicks) {
-      const before = slam.body.linvel();
+      const before = struck.size < tower.length ? slam.body.linvel() : undefined;
       world.step(queue);
       if (!entered) {
         const p = slam.body.translation();
-        if (p.y + Math.hypot(COIN.radius, COIN.thickness / 2) < FLIGHT_VOLUME.ceiling) {
+        if (p.y + ENTRY_RADIUS < FLIGHT_VOLUME.ceiling) {
           slam.collider.setCollisionGroups(combatGroups);
           entered = true;
         }
@@ -118,8 +123,7 @@ export async function simulate(seed: number, rawInput: ThrowInput, publishFlight
         const target = c === slam ? d : d === slam ? c : undefined;
         const coin = c ?? d;
         if (!coin || (!struck.size && !target && coin !== slam)) return;
-        const p = coin.body.translation();
-        if (target && !struck.has(target)) {
+        if (target && before && !struck.has(target)) {
           // La pila nace equilibrada. La primera colisión real libera las cinco capas.
           const first = struck.size === 0;
           if (first) {
@@ -140,7 +144,8 @@ export async function simulate(seed: number, rawInput: ThrowInput, publishFlight
           collisionSpeed.set(target, closing);
           const strength = clamp(closing / THROW.vMax, 0, 1);
           if (first) events.push({ t, type: 'impact', strength, x: pos.x, y: pos.z, z: pos.y, contact: { x: contact.x, y: contact.z, z: contact.y } });
-        } else if (events.length < 48 && [h1, h2].some(h => h === floor.handle || h === apron.handle)) {
+        } else if (events.length < 48 && (h1 === floor.handle || h2 === floor.handle || h1 === apron.handle || h2 === apron.handle)) {
+          const p = coin.body.translation();
           const v = coin.body.linvel();
           events.push({ t, type: 'land', strength: clamp(Math.abs(v.y) / 8, 0, 1), x: p.x, y: p.z, z: p.y });
         }
@@ -159,11 +164,10 @@ export async function simulate(seed: number, rawInput: ThrowInput, publishFlight
           redirected.add(target);
           // Estimate the momentum available for the edge of the coin using the
           // measured force and incoming normal speed of this same contact.
-          const power = powerProgress(input.power) ** CONTACT.spreadCurve;
           const normalBudget = mass * (collisionSpeed.get(target) ?? 0) * CONTACT.momentumShare;
           const transfer = Math.min(Math.max(measured, normalBudget), mass * CONTACT.maxTransfer) * clamp(distance / COIN.radius, 0, 1);
-          const lateral = transfer * CONTACT.lateralTransfer * power;
-          const lift = transfer * CONTACT.impactLift * (0.08 + 0.92 * power);
+          const lateral = transfer * CONTACT.lateralTransfer * spread;
+          const lift = transfer * CONTACT.impactLift * (0.08 + 0.92 * spread);
           const nx = dx / distance, ny = dy / distance, arm = COIN.radius * CONTACT.armRatio;
           target.body.applyImpulseAtPoint({ x: nx * lateral, y: lift, z: ny * lateral },
             { x: c.x - nx * arm, y: c.y + COIN.thickness * 0.48, z: c.z - ny * arm }, true);
@@ -181,7 +185,7 @@ export async function simulate(seed: number, rawInput: ThrowInput, publishFlight
             const impulse = e.totalForceMagnitude() * dt;
             if (separation > 0.045 && impulse > target.body.mass() * 1.4) {
               energized.add(target);
-              const strength = CONTACT.chainTransfer * powerProgress(input.power) ** 2;
+              const strength = CONTACT.chainTransfer * power ** 2;
               const push = Math.min(impulse * strength, target.body.mass() * 8);
               const nx = dx / separation, nz = dz / separation;
               const lift = push * CONTACT.chainLift;
@@ -202,7 +206,7 @@ export async function simulate(seed: number, rawInput: ThrowInput, publishFlight
       // puede quitarle soporte al resto mientras Rapier todavía resuelve contactos.
       let still = true;
       for (const c of all) {
-        const b = c.body, p = b.translation();
+        const b = c.body;
         if (b.isSleeping()) continue;
         const v = b.linvel(), w = b.angvel();
         // Disipar el bamboleo residual solo en contacto y con poca energía.
@@ -215,11 +219,12 @@ export async function simulate(seed: number, rawInput: ThrowInput, publishFlight
             c.collider.setRestitution(0);
           }
         }
-        if (p.y < APRON.z || Math.hypot(v.x, v.y, v.z) > 0.25 || Math.hypot(w.x, w.y, w.z) > 1) still = false;
+        if (still && (b.translation().y < APRON.z || Math.hypot(v.x, v.y, v.z) > 0.25 || Math.hypot(w.x, w.y, w.z) > 1)) still = false;
       }
       quiet = still ? quiet + 1 : 0;
       if (tick % SIM.keyEvery === 0) record();
-      if (publishFlight && FLIGHT_CHUNKS.includes(tick)) {
+      if (publishFlight && tick === FLIGHT_CHUNKS[nextChunk]) {
+        nextChunk++;
         publishFlight({ durationMs: t, tilt: input.tilt, dtMs: dt * 1000 * SIM.keyEvery,
           events: events.slice(), entities: all.map(c => ({ id: c.id, frames: c.frames.slice() })) });
         await new Promise<void>(resolve => setImmediate(resolve));
@@ -241,17 +246,17 @@ export async function simulate(seed: number, rawInput: ThrowInput, publishFlight
         }
         if (size === supported.size) break;
       }
+      const tolerance = quiet >= 30 ? 0.012 : t > 5000 ? 0.036 : 0.024;
       const settled = all.every(c => {
         if (!supported.has(c.collider.handle)) return false;
         if (c.body.isSleeping()) return true;
         const last = c.frames.at(-1)!;
-        const window = c.frames.slice(quiet >= 30 ? -9 : -23);
-        return window.every(prev => {
+        for (let i = Math.max(0, c.frames.length - (quiet >= 30 ? 9 : 23)); i < c.frames.length; i++) {
+          const prev = c.frames[i]!;
           const dot = last.qx! * prev.qx! + last.qy! * prev.qy! + last.qz! * prev.qz! + last.qw! * prev.qw!;
-          const tolerance = quiet >= 30 ? 0.012 : t > 5000 ? 0.036 : 0.024;
-          return Math.hypot(last.x - prev.x, last.y - prev.y, last.z - prev.z) < tolerance
-            && Math.abs(dot) > 0.998;
-        });
+          if (Math.hypot(last.x - prev.x, last.y - prev.y, last.z - prev.z) >= tolerance || Math.abs(dot) <= 0.998) return false;
+        }
+        return true;
       });
       if (settled) break;
     }
