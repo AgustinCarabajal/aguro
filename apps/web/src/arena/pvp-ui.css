@@ -1,7 +1,4 @@
-body:has(.pvp-page) {
-  background: radial-gradient(ellipse 680px 440px at 70% 0%, #472e5b66, transparent 100%),
-    radial-gradient(ellipse 580px 470px at 21% 34%, #32284665, transparent 100%), var(--pearl-midnight);
-}
+body:has(.pvp-page) { background: #000; }
 .page.pvp-page { padding-top: calc(106px + env(safe-area-inset-top)); }
 .pvp-page { color: var(--pearl-white); font-family: var(--pearl-body); }
 .pvp-match { gap: 7px; }
@@ -36,7 +33,7 @@ body:has(.pvp-page) {
 
 .pvp-hud { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: clamp(4px, 2vw, 11px); align-items: center; }
 .pvp-hud-player {
-  --pearl-surface: linear-gradient(140deg, #3b2c51d0, #241c38ed 72%);
+  --pearl-surface: linear-gradient(140deg, #1a1424d0, #100c19ed 72%);
   --hud-accent: var(--pearl-sakura);
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -51,7 +48,7 @@ body:has(.pvp-page) {
   color: #ebe4f4;
 }
 .pvp-hud-player[data-side='1'] {
-  --pearl-surface: linear-gradient(145deg, #323652e0, #231b36ed 80%);
+  --pearl-surface: linear-gradient(145deg, #161825e0, #100c18ed 80%);
   --hud-accent: var(--pearl-ice);
   border-radius: 19px 17px 17px 14px;
 }
@@ -182,7 +179,7 @@ body:has(.pvp-page) {
   transition-delay: 0s;
 }
 .pvp-orientation {
-  --pearl-surface: linear-gradient(155deg, #594371f6, #281d42f4 73%);
+  --pearl-surface: linear-gradient(155deg, #281e32f6, #120d1ef4 73%);
   left: 8px;
   display: flex;
   gap: 2px;
@@ -300,7 +297,7 @@ body:has(.pvp-page) {
 @keyframes pvp-toss-flight { 0%,100% { transform: translateY(0); } 46% { transform: translateY(-105%); } 91% { transform: translateY(5%); } }
 @keyframes pvp-toss-spin { from { transform: rotateX(-18deg) rotateY(0); } to { transform: rotateX(0) rotateY(var(--toss-angle)); } }
 .pvp-next, .pvp-toss-winner {
-  --pearl-surface: linear-gradient(151deg, #694c92ed, #2b2047ef 72%);
+  --pearl-surface: linear-gradient(151deg, #2f2241ed, #130e20ef 72%);
   position: absolute;
   left: 50%;
   translate: -50% 0;
@@ -342,7 +339,7 @@ body:has(.pvp-page) {
 .pvp-end-shell { background: #100b1cbe; }
 .pvp-end-shell .pvp-end-card {
   --end-accent: var(--pearl-lavender);
-  --pearl-surface: radial-gradient(ellipse at 50% 14%, #a27bda58, transparent 75%), linear-gradient(150deg, #3e2a5a, #211731 80%);
+  --pearl-surface: radial-gradient(ellipse at 50% 14%, #49376158, transparent 75%), linear-gradient(150deg, #1c1328, #0f0b16 80%);
   display: grid;
   justify-items: center;
   width: min(90vw, 390px);
@@ -356,7 +353,7 @@ body:has(.pvp-page) {
 }
 .pvp-end-shell .pvp-end-card[data-win='true'] {
   --end-accent: var(--pearl-star);
-  --pearl-surface: radial-gradient(ellipse at 51% 0%, #ffe38c53, transparent 75%), linear-gradient(150deg, #4a3265, #281935 84%);
+  --pearl-surface: radial-gradient(ellipse at 51% 0%, #72653f53, transparent 75%), linear-gradient(150deg, #21162d, #120b18 84%);
 }
 .pvp-end-crest {
   display: grid;

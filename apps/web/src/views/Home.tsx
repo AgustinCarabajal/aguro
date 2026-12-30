@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { RARITY_WEIGHTS, type Rarity } from '@aguro/shared';
 import { PackOpener } from '../components/PackOpener';
@@ -124,6 +124,56 @@ function FeaturedBoosters() {
   );
 }
 
+// Brasas / destellos que suben y se desvanecen (posiciones y tiempos fijos para no cambiar entre renders).
+const EMBERS = Array.from({ length: 26 }, (_, i) => {
+  const r = (n: number) => { const x = Math.sin(i * 12.9898 + n * 78.233) * 43758.5453; return x - Math.floor(x); };
+  return { left: 4 + r(1) * 92, size: 2 + r(2) * 4.5, dur: 5 + r(3) * 5, delay: -r(4) * 10, drift: (r(5) - 0.5) * 70, rise: 240 + r(6) * 240, spark: r(7) > 0.6 };
+});
+const RARITY_RANK: Record<string, number> = { mythic: 3, legendary: 2, epic: 1 };
+
+/** Highlight de los mejores pulls: uno central con sunburst (sin card) y los siguientes debajo; rota como un carrusel. */
+function FeaturedPulls() {
+  const { data, err } = useFetch<{ drops: Drop[] }>('/feed/drops');
+  const pulls = data?.drops.map((d, i) => ({ d, i })).sort((a, b) => (RARITY_RANK[b.d.rarity] ?? 0) - (RARITY_RANK[a.d.rarity] ?? 0) || a.i - b.i).slice(0, 6).map(x => x.d) ?? [];
+  const [index, setIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const count = pulls.length;
+  useEffect(() => {
+    if (count < 2 || paused || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const timer = window.setInterval(() => setIndex(i => (i + 1) % count), 4500);
+    return () => window.clearInterval(timer);
+  }, [count, paused]);
+  const main = pulls[index % Math.max(count, 1)];
+  const next = count ? Array.from({ length: count - 1 }, (_, k) => (index + 1 + k) % count) : [];
+  return (
+    <section className="pearl-pulls" aria-labelledby="pearl-pulls-title" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onFocus={() => setPaused(true)} onBlur={() => setPaused(false)}>
+      {main && <div className={`pearl-embers pearl-pull--${main.rarity}`} aria-hidden="true">
+        {EMBERS.map((e, i) => <i key={i} className={e.spark ? 'is-spark' : undefined} style={{ left: `${e.left}%`, width: e.size, height: e.size, animationDuration: `${e.dur}s`, animationDelay: `${e.delay}s`, '--drift': `${e.drift}px`, '--rise': `${e.rise}px` } as CSSProperties} />)}
+      </div>}
+      <h2 id="pearl-pulls-title" className="pearl-pulls-title"><PearlIcon name="spark" /> Pulls destacados</h2>
+      {main ? <>
+        <div className={`pearl-pull-main pearl-pull--${main.rarity}`} aria-live="polite">
+          <div className="pearl-pull-stage" key={`${index}-${main.name}`}>
+            <span className="pearl-pull-sun" aria-hidden="true" />
+            <span className="pearl-pull-portrait"><img src={main.imageUrl} alt="" decoding="async" width="260" height="260" /></span>
+            <span className="pearl-pull-rarity">{RARITY_LABEL[main.rarity] ?? main.rarity}</span>
+            <b className="pearl-pull-name">{main.name}</b>
+            <small>Conseguido por {main.user}</small>
+          </div>
+        </div>
+        {next.length > 0 && <ul className="pearl-pull-queue" aria-label="Siguientes pulls">
+          {next.map(i => { const p = pulls[i]!; return <li key={`${i}-${p.name}`}>
+            <button type="button" className={`pearl-pull-thumb pearl-pull--${p.rarity}`} onClick={() => setIndex(i)} aria-label={`Ver ${p.name}, ${RARITY_LABEL[p.rarity] ?? p.rarity}`}>
+              <span className="pearl-pull-thumb-img"><img src={p.imageUrl} alt="" loading="lazy" decoding="async" width="64" height="64" /></span>
+              <span className="pearl-pull-thumb-name">{p.name}</span>
+            </button>
+          </li>; })}
+        </ul>}
+      </> : <EmptyState icon="spark">{data ? 'Todavía no hay pulls destacados.' : err ? 'No se pudieron cargar los pulls.' : 'Cargando los pulls…'}</EmptyState>}
+    </section>
+  );
+}
+
 function RecentDrops() {
   const { data, err } = useFetch<{ drops: Drop[] }>('/feed/drops');
   return (
@@ -185,6 +235,7 @@ export default function Home() {
     <div className="pearl-lobby">
       <Hero />
       <ArenaEntry />
+      <FeaturedPulls />
       <FeaturedBoosters />
       <Leaderboard />
       <RecentDrops />

@@ -18,7 +18,7 @@
 }
 
 :root {
-  --pearl-midnight: #100d1d;
+  --pearl-midnight: #07060d;
   --pearl-violet: #252038;
   --pearl-lavender: #bda9f4;
   --pearl-sakura: #f2a5d5;
@@ -38,13 +38,7 @@
   --pearl-rebound: cubic-bezier(.2, 1.65, .36, 1);
 }
 
-body:has(.pearl-page) {
-  background:
-    radial-gradient(ellipse 720px 535px at 88% 2%, #4b356359, transparent 100%),
-    radial-gradient(ellipse 850px 670px at 7% 24%, #42305653, transparent 100%),
-    radial-gradient(ellipse 830px 500px at 75% 82%, #36284f56, transparent 100%),
-    var(--pearl-midnight);
-}
+body:has(.pearl-page) { background: #000; }
 
 .pearl-page, .pearl-header, .pearl-dock { color: var(--pearl-white); font: 400 1rem/1.45 var(--pearl-body); }
 .page.pearl-page {
@@ -61,7 +55,7 @@ body:has(.pearl-page) {
 .pearl-page a, .pearl-header a, .pearl-dock a { color: inherit; }
 
 .pearl-glass {
-  --pearl-surface: linear-gradient(150deg, #31263fe8 0%, #201b31f2 44%, #1c192cea 76%, #2e2541ea 100%);
+  --pearl-surface: linear-gradient(150deg, #16111ce8 0%, #0e0c16f2 44%, #0c0b14ea 76%, #14111dea 100%);
   position: relative;
   border: 1px solid transparent;
   border-radius: var(--pearl-corner);
@@ -79,7 +73,7 @@ body:has(.pearl-page) {
 }
 
 .pearl-header {
-  --pearl-surface: linear-gradient(155deg, #2c223dea, #1d182cf4 59%, #292039f0);
+  --pearl-surface: linear-gradient(155deg, #140f1bea, #0d0b14f4 59%, #130e19f0);
   position: fixed;
   z-index: 50;
   top: calc(14px + env(safe-area-inset-top));
@@ -195,8 +189,8 @@ body:has(.pearl-page) {
 
 .pearl-hero {
   --pearl-surface:
-    radial-gradient(ellipse 70% 110% at 93% 32%, #bb99e5bc, #72568e83 52%, transparent 80%),
-    linear-gradient(137deg, #302142, #231a34 60%, #352341);
+    radial-gradient(ellipse 70% 110% at 93% 32%, #544466bc, #33263f83 52%, transparent 80%),
+    linear-gradient(137deg, #160f1e, #100c17 60%, #18101d);
   min-height: 386px;
   display: grid;
   grid-template-rows: auto auto;
@@ -293,7 +287,7 @@ body:has(.pearl-page) {
 @keyframes pearl-float { 50% { transform: translateY(-7px) rotate(11deg); } }
 
 .pearl-arena {
-  --pearl-surface: linear-gradient(150deg, #48315a, #1a182e);
+  --pearl-surface: linear-gradient(150deg, #201628, #0c0b14);
   display: flex;
   min-width: 0;
   min-height: 305px;
@@ -499,7 +493,7 @@ body:has(.pearl-page) {
 .pearl-rarity svg { width: 11px; height: 11px; }
 .pearl-drop--mythic .pearl-rarity { background: linear-gradient(115deg, #f2a5d52d, #b5c9f223, #bda9f430); }
 
-.pearl-pass { --pearl-surface: radial-gradient(ellipse at 95% -12%, #59416cba, transparent 68%), linear-gradient(140deg, #2f243fe8, #201930f0); }
+.pearl-pass { --pearl-surface: radial-gradient(ellipse at 95% -12%, #281d30ba, transparent 68%), linear-gradient(140deg, #15101ce8, #0e0b16f0); }
 .pearl-pass-summary, .pearl-pass-stats { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; font-family: var(--pearl-ui); }
 .pearl-pass-summary > span, .pearl-pass-stats { font-size: .76rem; color: var(--pearl-muted); }
 .pearl-pass-summary > span { display: inline-flex; align-items: center; gap: 3px; }
@@ -562,7 +556,7 @@ body:has(.pearl-page) {
   .pearl-brand img { width: 83px; }
   .page.pearl-page { padding: calc(80px + env(safe-area-inset-top)) 14px calc(103px + env(safe-area-inset-bottom)); }
   .pearl-dock {
-    --pearl-surface: linear-gradient(150deg, #362748f2, #221930f6 60%, #38294cee);
+    --pearl-surface: linear-gradient(150deg, #181120f2, #0f0b16f6 60%, #191322ee);
     position: fixed;
     z-index: 50;
     inset: auto max(12px, (100% - 520px) / 2) calc(10px + env(safe-area-inset-bottom));
